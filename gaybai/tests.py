@@ -638,3 +638,159 @@ class ActionSafetyTest(BaseTest):
             self.secretary, "assign_teacher_to_class",
             {"classe": "6e A", "professeur": "pwof.mister"});
         self.assertIn("PA JWENN", verif)
+
+
+# ==================== V8 PROFESSIONAL ====================
+
+class ActionStatusTest(BaseTest):
+    """V8 A: estatuts SUCCESS / FAILED / PENDING / UNVERIFIED."""
+
+    def _pending(self, tool, args):
+        from gaybai.models import PendingAction
+        return PendingAction.objects.create(
+            user=self.secretary, tool=tool, arguments=json.dumps(args))
+
+    def test_success_only_when_db_verification_passes(self):
+        from gaybai import agent
+        self.student.matricule = "SM-TEST-0001"
+        self.student.save()
+        self._pending("create_student", {"first_name": "X", "last_name": "Y", "gender": "F"})
+        with mock.patch.object(agent.tools, "execute_tool",
+                               return_value={"ok": True, "result": {"matricule": "SM-TEST-0001"}}):
+            out = agent._try_confirm_pending(self.secretary, "wi")
+        self.assertEqual(out["status"], "SUCCESS")
+        self.assertIn("[SUCCESS]", out["reply"])
+
+    def test_empty_result_is_unverified_never_success(self):
+        from gaybai import agent
+        self._pending("list_teachers", {})
+        with mock.patch.object(agent.tools, "execute_tool",
+                               return_value={"ok": True, "result": {}}):
+            out = agent._try_confirm_pending(self.secretary, "wi")
+        self.assertEqual(out["status"], "UNVERIFIED")
+        self.assertIn("[UNVERIFIED]", out["reply"])
+
+    def test_failed_action_is_never_learned(self):
+        from gaybai import agent
+        from gaybai.models import GaybMemory
+        self._pending("create_student", {"first_name": "X", "last_name": "Y", "gender": "F"})
+        with mock.patch.object(agent.tools, "execute_tool",
+                               return_value={"ok": False, "error": "pa mache"}):
+            out = agent._try_confirm_pending(self.secretary, "wi")
+        self.assertEqual(out["status"], "FAILED")
+        self.assertEqual(GaybMemory.objects.filter(kind="action").count(), 0)
+
+    def test_unverified_action_is_never_learned(self):
+        from gaybai import agent
+        from gaybai.models import GaybMemory
+        self._pending("list_teachers", {})
+        with mock.patch.object(agent.tools, "execute_tool",
+                               return_value={"ok": True, "result": {}}):
+            agent._try_confirm_pending(self.secretary, "wi")
+        self.assertEqual(GaybMemory.objects.filter(kind="action").count(), 0)
+
+
+class AssignTeacherExactnessTest(BaseTest):
+    """V8 B: verifikasyon egzat ak anpil pwofesè ak anpil klas."""
+
+    def _teacher(self, username):
+        u = User.objects.create_user(username=username, password="test1234!", role="professeur")
+        return Teacher.objects.create(user=u, specialty="Math")
+
+    def test_wrong_teacher_detected(self):
+        from gaybai import agent
+        from school import services as svc
+        t1, t2 = self._teacher("prof1"), self._teacher("prof2")
+        c2 = Classroom.objects.create(name="5e B", level="Fondamental 5", academic_year=self.year)
+        svc.assign_teacher_to_class(self.admin, t1.id, c2.id)
+        v = agent._verify_action(self.admin, "assign_teacher_to_class",
+                                 {"teacher_id": t2.id, "classroom_id": c2.id}, {"result": {}})
+        self.assertIn("PA VERIFYE", v)
+
+    def test_right_teacher_confirmed(self):
+        from gaybai import agent
+        from school import services as svc
+        t1 = self._teacher("prof1")
+        c2 = Classroom.objects.create(name="5e B", level="Fondamental 5", academic_year=self.year)
+        svc.assign_teacher_to_class(self.admin, t1.id, c2.id)
+        v = agent._verify_action(self.admin, "assign_teacher_to_class",
+                                 {"teacher_id": t1.id, "classroom_id": c2.id}, {"result": {}})
+        self.assertNotIn("PA VERIFYE", v)
+        self.assertIn("prof1", v)
+
+    def test_missing_class_or_teacher_refused(self):
+        from gaybai import agent
+        v = agent._verify_action(self.admin, "assign_teacher_to_class",
+                                 {"teacher_id": 99999, "classroom_id": 99999}, {"result": {}})
+        self.assertIn("PA VERIFYE", v)
+
+
+class DashboardRoleTest(BaseTest):
+    """V8 C: pèmisyon dashboard pa wòl."""
+
+    def _dash(self, user):
+        self.client.force_login(user)
+        r = self.client.get("/gayb/dashboard/")
+        self.assertEqual(r.status_code, 200)
+        return r.json()
+
+    def test_parent_gets_no_tasks(self):
+        d = self._dash(self.parent)
+        self.assertEqual(d["role"], "parent")
+        self.assertEqual(d["tasks"], [])
+
+    def test_directeur_sees_debt_task(self):
+        directeur = User.objects.create_user(username="dir1", password="test1234!", role="directeur")
+        SchoolFee.objects.create(student=self.student, label="Scolarité T1",
+                                 amount_due=5000, amount_paid=0)
+        d = self._dash(directeur)
+        self.assertTrue(any("frè" in t for t in d["tasks"]))
+
+    def test_professeur_no_finance_task(self):
+        prof = User.objects.create_user(username="prof1", password="test1234!", role="professeur")
+        SchoolFee.objects.create(student=self.student, label="Scolarité T1",
+                                 amount_due=5000, amount_paid=0)
+        d = self._dash(prof)
+        self.assertFalse(any("frè lekòl ki pa peye" in t for t in d["tasks"]))
+
+    def test_dashboard_requires_login(self):
+        self.client.logout()
+        r = self.client.get("/gayb/dashboard/")
+        self.assertEqual(r.status_code, 403)
+
+
+class MemoryPrivacyV8Test(BaseTest):
+    """V8 D: done pèsonèl kache nan fraz òdinè tou dwe maske."""
+
+    def test_sanitize_masks_personal_data_in_free_text(self):
+        from gaybai import memory
+        t = memory.sanitize("Rele manman l sou 37123456 oswa mari@exemple.com, "
+                            "matricule SM-2026-0001")
+        self.assertNotIn("37123456", t)
+        self.assertNotIn("mari@exemple.com", t)
+        self.assertNotIn("SM-2026-0001", t)
+        self.assertIn("[TELEFON EFASE]", t)
+
+    def test_sanitize_never_stores_secrets(self):
+        from gaybai import memory
+        t = memory.sanitize("modpas: hunter2, api_key: sk_abc123")
+        self.assertNotIn("hunter2", t)
+        self.assertNotIn("sk_abc123", t)
+
+    def test_learn_action_sanitizes_free_text_values(self):
+        from gaybai import agent
+        from gaybai.models import GaybMemory
+        agent._learn_action(self.secretary, "update_student",
+                            {"note_libre": "kontak paran: 37123456"},
+                            "ok")
+        texts = " ".join(m.content for m in GaybMemory.objects.all())
+        self.assertNotIn("37123456", texts)
+
+    def test_secret_keys_never_reach_memory(self):
+        from gaybai import agent
+        from gaybai.models import GaybMemory
+        agent._learn_action(self.secretary, "remember_fact",
+                            {"api_key": "sk_topsecret", "content": "kite sa"},
+                            "ok")
+        texts = " ".join(m.content for m in GaybMemory.objects.all())
+        self.assertNotIn("sk_topsecret", texts)
