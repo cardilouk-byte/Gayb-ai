@@ -58,7 +58,8 @@ button:disabled { opacity:.5; }
       {% csrf_token %}
       <input id="input" placeholder="Ekri kòmand ou... ex: Konbyen elèv lekòl la genyen?" autocomplete="off">
       <select id="lang" title="Lang vwa: rekonesans + repons menm lang">
-        <option value="fr-FR">🇫🇷 Franse/Kreyòl (fr-FR)</option>
+        <option value="ht">🇭🇹 Kreyòl ayisyen (rekonèsans fr-FR)</option>
+        <option value="fr-FR">🇫🇷 Franse (fr-FR)</option>
         <option value="en-US">🇺🇸 Anglè (en-US)</option>
       </select>
       <button id="mic" type="button" title="Pale (lang chwazi a)">🎤</button>
@@ -116,12 +117,16 @@ document.getElementById('form').onsubmit = async (e) => {
 // Lang rekonesans ak lang repons yo ALIYEN: seleksyon an kontwole toude.
 const mic = document.getElementById('mic');
 const langSel = document.getElementById('lang');
+// Navigatè yo pa gen "ht" nan Web Speech API: pou Kreyòl, rekonesans la
+// sèvi ak fr-FR (pwononstasyon ki pi pre a), men tèks/repons lan rete Kreyòl
+// epi vwa a sòti nan ElevenLabs.
+const sttLang = () => langSel.value === 'ht' ? 'fr-FR' : langSel.value;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SR) {
   const rec = new SR();
   rec.interimResults = false;
-  rec.lang = langSel.value;
-  langSel.onchange = () => { rec.lang = langSel.value; };
+  rec.lang = sttLang();
+  langSel.onchange = () => { rec.lang = sttLang(); };
   mic.onclick = () => { mic.classList.add('recording'); rec.start(); };
   rec.onresult = (e) => { document.getElementById('input').value = e.results[0][0].transcript; };
   rec.onend = () => mic.classList.remove('recording');
@@ -129,7 +134,7 @@ if (SR) {
 } else { mic.disabled = true; mic.title = 'Vwa pa disponib (sèvi ak Chrome/Edge).'; }
 async function speak(text) {
   if (!text) return;
-  // ElevenLabs sèlman (vwa franse/kreyòl): pa gen fallback Web Speech
+  // 1) ElevenLabs (vwa franse/kreyòl klè) — 2) fallback VRÈ: Web Speech API
   try {
     const r = await fetch('/gayb/speak/', {method:'POST',
       headers:{'Content-Type':'application/json', 'X-CSRFToken': CSRF},
@@ -139,15 +144,17 @@ async function speak(text) {
       a.play();
       return;
     }
-    if (r.status === 503) {
-      console.warn('ElevenLabs pa konfigire: mete ELEVENLABS_API_KEY ak ELEVENLABS_VOICE_ID nan .env');
-      alert('Vwa ElevenLabs pa konfigire. Mete ELEVENLABS_API_KEY ak ELEVENLABS_VOICE_ID nan .env.');
-    } else {
-      console.warn('ElevenLabs echwe: HTTP ' + r.status);
-    }
+    console.warn('ElevenLabs echwe (HTTP ' + r.status + (r.status === 503 ? ': pa konfigire' : '')
+      + '), nou ap sèvi ak vwa navigatè a.');
   } catch (e) {
-    console.warn('Koneksyon /gayb/speak/ echwe.', e);
+    console.warn('Koneksyon /gayb/speak/ echwe, fallback vwa navigatè a.', e);
   }
+  // Fallback VRÈ: Web Speech API (toujou disponib Chrome/Edge, san kle)
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel(); // pèmèt entèripsyon
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = sttLang();
+  speechSynthesis.speak(u);
 }
 loadDashboard();
 </script>
