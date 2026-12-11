@@ -129,7 +129,7 @@ if (SR) {
 } else { mic.disabled = true; mic.title = 'Vwa pa disponib (sèvi ak Chrome/Edge).'; }
 async function speak(text) {
   if (!text) return;
-  // 1) ElevenLabs (vwa franse/kreyòl klè) si konfigire, 2) sinon Web Speech API
+  // ElevenLabs sèlman (vwa franse/kreyòl): pa gen fallback Web Speech
   try {
     const r = await fetch('/gayb/speak/', {method:'POST',
       headers:{'Content-Type':'application/json', 'X-CSRFToken': CSRF},
@@ -139,12 +139,15 @@ async function speak(text) {
       a.play();
       return;
     }
-  } catch (e) { /* retounen sou Web Speech API anba a */ }
-  if (!window.speechSynthesis) return;
-  speechSynthesis.cancel(); // pèmèt entèripsyon
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = langSel.value; // menm lang rekonesans lan
-  speechSynthesis.speak(u);
+    if (r.status === 503) {
+      console.warn('ElevenLabs pa konfigire: mete ELEVENLABS_API_KEY ak ELEVENLABS_VOICE_ID nan .env');
+      alert('Vwa ElevenLabs pa konfigire. Mete ELEVENLABS_API_KEY ak ELEVENLABS_VOICE_ID nan .env.');
+    } else {
+      console.warn('ElevenLabs echwe: HTTP ' + r.status);
+    }
+  } catch (e) {
+    console.warn('Koneksyon /gayb/speak/ echwe.', e);
+  }
 }
 loadDashboard();
 </script>
