@@ -127,7 +127,19 @@ if (SR) {
   rec.onend = () => mic.classList.remove('recording');
   rec.onerror = () => mic.classList.remove('recording');
 } else { mic.disabled = true; mic.title = 'Vwa pa disponib (sèvi ak Chrome/Edge).'; }
-function speak(text) {
+async function speak(text) {
+  if (!text) return;
+  // 1) ElevenLabs (vwa franse/kreyòl klè) si konfigire, 2) sinon Web Speech API
+  try {
+    const r = await fetch('/gayb/speak/', {method:'POST',
+      headers:{'Content-Type':'application/json', 'X-CSRFToken': CSRF},
+      body: JSON.stringify({text: text})});
+    if (r.ok) {
+      const a = new Audio(URL.createObjectURL(await r.blob()));
+      a.play();
+      return;
+    }
+  } catch (e) { /* retounen sou Web Speech API anba a */ }
   if (!window.speechSynthesis) return;
   speechSynthesis.cancel(); // pèmèt entèripsyon
   const u = new SpeechSynthesisUtterance(text);
