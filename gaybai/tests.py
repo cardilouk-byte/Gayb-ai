@@ -2,6 +2,9 @@
 
 Kouri:  python manage.py test
 Tès sa yo sèvi ak bazdone tès (pa janm done reyèl elèv yo).
+
+V5: nouvo tès pou Memory, nouvo zouti (matyè, nòt, absans, frè, peman,
+biletèn, elèv difikilte), verifikasyon aksyon konfime, ak kòd HTTP API yo.
 """
 
 import json
@@ -57,6 +60,17 @@ class SchoolServicesTest(BaseTest):
         self.assertEqual(str(f["outstanding"]), "3000.00")
         self.assertEqual(f["unpaid_records"], 1)
 
+    def test_create_student_bad_gender(self):
+        from school.services import create_student
+        with self.assertRaises(ValueError):
+            create_student(self.admin, {"first_name": "X", "last_name": "Y", "gender": "Z"})
+
+    def test_create_student_bad_birth_date(self):
+        from school.services import create_student
+        with self.assertRaises(ValueError):
+            create_student(self.admin, {"first_name": "X", "last_name": "Y",
+                                        "gender": "F", "birth_date": "31-12-2015"})
+
 
 class LoginTest(BaseTest):
     """Tout wòl ki aktif ka konekte sou pòtay la, san is_staff."""
@@ -96,6 +110,13 @@ class PermissionTest(BaseTest):
                                     {"student_id": self.student.id})
         self.assertFalse(result["ok"])
 
+    def test_parent_cannot_see_bulletin(self):
+        """V5: biletèn se done timoun — paran pa gen dwa wè l."""
+        from gaybai import tools
+        result = tools.execute_tool(self.parent, "student_bulletin",
+                                    {"student_id": self.student.id})
+        self.assertFalse(result["ok"])
+
     def test_teacher_can_search_students(self):
         from gaybai import tools
         prof = User.objects.create_user(username="prof5", password="test1234!", role="professeur")
@@ -117,11 +138,27 @@ class PermissionTest(BaseTest):
         self.assertTrue(result["ok"])
         self.assertTrue(User.objects.filter(username="prof1", role="professeur").exists())
 
+    def test_create_teacher_duplicate_username(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.admin, "create_teacher",
+                               {"username": "admin", "first_name": "A", "last_name": "B"},
+                               confirmed=True)
+        self.assertFalse(r["ok"])
+
     def test_secretary_cannot_create_teacher(self):
         from gaybai import tools
         result = tools.execute_tool(self.secretary, "create_teacher",
                                     {"username": "prof2", "first_name": "A", "last_name": "B"},
                                     confirmed=True)
+        self.assertFalse(result["ok"])
+
+    def test_teacher_cannot_create_fee(self):
+        """Frè lekòl: sèl directeur+ (can_manage_finance)."""
+        from gaybai import tools
+        prof = User.objects.create_user(username="prof7", password="test1234!", role="professeur")
+        result = tools.execute_tool(prof, "create_fee",
+                                    {"student_id": self.student.id, "label": "T1",
+                                     "amount_due": 1000}, confirmed=True)
         self.assertFalse(result["ok"])
 
 
@@ -144,6 +181,18 @@ class ConfirmationTest(BaseTest):
         self.assertTrue(r2["ok"])
         self.assertTrue(Student.objects.filter(last_name="Moun").exists())
 
+    def test_new_write_tools_require_confirmation(self):
+        """V5: nòt, absans, frè, peman mande konfimasyon tou."""
+        from gaybai import tools
+        for name, args in (
+            ("save_grade", {"student_id": 1, "subject_id": 1, "period": "T1", "score": 80}),
+            ("save_attendance", {"student_id": 1, "date": "2026-12-10", "kind": "absence"}),
+            ("create_fee", {"student_id": 1, "label": "T1", "amount_due": 1000}),
+            ("record_payment", {"fee_id": 1, "amount": 500}),
+        ):
+            result = tools.execute_tool(self.admin, name, args)
+            self.assertTrue(result["needs_confirmation"], name)
+
     def test_agent_confirmation_flow(self):
         payloads = [
             json.dumps({"tool": "create_student",
@@ -159,11 +208,12 @@ class ConfirmationTest(BaseTest):
             data = r.json()
             self.assertIn("Konfime", data["reply"])
             self.assertFalse(Student.objects.filter(last_name="Pierre").exists())
-        # Itilizatè a konfime → egzekisyon
+        # Itilizatè a konfime → egzekisyon + verifikasyon nan bazdone a
         r = self.client.post("/gayb/chat/", {"message": "wi"}, content_type="application/json")
         data = r.json()
         self.assertEqual(data["mode"], "confirmed")
         self.assertTrue(Student.objects.filter(last_name="Pierre").exists())
+        self.assertIn("Verifye nan bazdone a", data["reply"])
 
     def test_rejection_cancels_pending(self):
         payloads = [
@@ -181,6 +231,24 @@ class ConfirmationTest(BaseTest):
                                  content_type="application/json")
             self.assertEqual(r.json()["mode"], "online")
             self.assertFalse(Student.objects.filter(last_name="Pierre").exists())
+
+    def test_new_pending_replaces_old(self):
+        """Yon sèl aksyon ki tann pa itilizatè: nouvo demann anile ansyen an."""
+        from gaybai import tools
+        from gaybai.models import PendingAction
+        tools.execute_tool(self.admin, "create_student",
+                           {"first_name": "A", "last_name": "B", "gender": "F"})
+        payloads = [
+            json.dumps({"tool": "create_subject", "arguments": {"name": "Chimie", "code": "CHM"}}),
+            json.dumps({"reply": "Mwen mande konfimasyon."}),
+        ]
+        seq = iter(payloads)
+        with mock.patch("gaybai.agent.llm.chat", side_effect=lambda m: next(seq)):
+            self.client.force_login(self.admin)
+            self.client.post("/gayb/chat/", {"message": "Kreye matyè Chimie CHM"},
+                             content_type="application/json")
+        self.assertEqual(PendingAction.objects.filter(user=self.admin).count(), 1)
+        self.assertEqual(PendingAction.objects.first().tool, "create_subject")
 
 
 class AgentTest(BaseTest):
@@ -217,6 +285,32 @@ class AgentTest(BaseTest):
         r = self.client.post("/gayb/chat/", {"message": "hi"}, content_type="application/json")
         self.assertEqual(r.status_code, 403)
 
+    def test_invalid_tool_payload_retries_then_replies(self):
+        """JSON valab men estrikti pa bon: modèl la reeseye, pa gen krash."""
+        payloads = [
+            json.dumps({"tool": "zouti_pa_egziste", "arguments": {}}),
+            json.dumps({"reply": "Mwen pa jwenn zouti sa a."}),
+        ]
+        with self._mock_llm(payloads):
+            self.client.force_login(self.admin)
+            r = self.client.post("/gayb/chat/", {"message": "Fè yon bagay"},
+                                 content_type="application/json")
+        data = r.json()
+        self.assertEqual(data["mode"], "online")
+        self.assertIn("pa jwenn zouti", data["reply"])
+
+    def test_bad_arguments_type_retried(self):
+        payloads = [
+            json.dumps({"tool": "search_students", "arguments": {"term": 12345}}),
+            json.dumps({"reply": "Mwen bezwen yon tèks."}),
+        ]
+        with self._mock_llm(payloads):
+            self.client.force_login(self.admin)
+            r = self.client.post("/gayb/chat/", {"message": "Chèche elèv"},
+                                 content_type="application/json")
+        data = r.json()
+        self.assertEqual(data["mode"], "online")
+
 
 class ValidationTest(BaseTest):
     """Tès pou koreksyon validasyon (update_student, assign_teacher)."""
@@ -245,7 +339,7 @@ class ValidationTest(BaseTest):
 
 
 class GestionApiTest(BaseTest):
-    """Tès ekran jesyon: nòt, absans, peman."""
+    """Tès ekran jesyon: nòt, absans, peman. Erè sèvis = 400/403/404, PA 500."""
 
     def test_gestion_page(self):
         self.client.force_login(self.admin)
@@ -260,12 +354,19 @@ class GestionApiTest(BaseTest):
         self.assertEqual(r.json()["ok"], True)
         self.assertTrue(self.student.grades.filter(score=85).exists())
 
-    def test_grade_invalid_score(self):
+    def test_grade_invalid_score_is_400(self):
         self.client.force_login(self.admin)
         r = self.client.post("/api/grades/save/", {
             "student_id": self.student.id, "subject_id": self.math.id,
             "period": "T1", "score": 150}, content_type="application/json")
-        self.assertEqual(r.status_code, 500)
+        self.assertEqual(r.status_code, 400)
+
+    def test_grade_unknown_student_is_404(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/api/grades/save/", {
+            "student_id": 99999, "subject_id": self.math.id,
+            "period": "T1", "score": 85}, content_type="application/json")
+        self.assertEqual(r.status_code, 404)
 
     def test_attendance_screen(self):
         self.client.force_login(self.admin)
@@ -274,6 +375,13 @@ class GestionApiTest(BaseTest):
             "kind": "absence", "justified": False}, content_type="application/json")
         self.assertEqual(r.json()["ok"], True)
         self.assertTrue(self.student.attendance.filter(kind="absence").exists())
+
+    def test_attendance_bad_date_is_400(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/api/attendance/save/", {
+            "student_id": self.student.id, "date": "10-12-2026",
+            "kind": "absence"}, content_type="application/json")
+        self.assertEqual(r.status_code, 400)
 
     def test_fee_and_payment(self):
         self.client.force_login(self.admin)
@@ -286,10 +394,10 @@ class GestionApiTest(BaseTest):
         data = r.json()
         self.assertEqual(data["ok"], True)
         self.assertEqual(data["result"]["balance"], "3000.00")
-        # Peman ki depase balans lan dwe refize
+        # Peman ki depase balans lan dwe refize ak 400 (donn invalide), pa 500
         r = self.client.post("/api/fees/pay/", {
             "fee_id": fee_id, "amount": 9999}, content_type="application/json")
-        self.assertEqual(r.status_code, 500)
+        self.assertEqual(r.status_code, 400)
 
     def test_parent_blocked_from_gestion_api(self):
         self.client.force_login(self.parent)
@@ -297,13 +405,135 @@ class GestionApiTest(BaseTest):
         self.assertEqual(r.status_code, 403)
 
 
+class MemoryTest(BaseTest):
+    """V5 - GAYB Memory: sonje, retwouve, bliye."""
+
+    def test_learn_and_recall(self):
+        from gaybai import memory
+        memory.learn(self.admin, "Pwojè labo a fini nan mas 2027", kind="explicit")
+        res = memory.recall(self.admin, "kilè labo a fini?", limit=3)
+        self.assertTrue(any("labo" in m for m in res))
+
+    def test_learn_no_duplicate(self):
+        from gaybai import memory
+        memory.learn(self.admin, "Klas 7e A louvri nan septanm")
+        r1 = memory.learn(self.admin, "Klas 7e A louvri nan septanm")
+        self.assertFalse(r1["created"])
+
+    def test_recall_isolated_per_user(self):
+        from gaybai import memory
+        memory.learn(self.admin, "Sekrè admin a")
+        self.assertEqual(memory.recall(self.parent, "sekrè", limit=5), [])
+
+    def test_forget_and_clear(self):
+        from gaybai import memory
+        memory.learn(self.admin, "Reyinyon lendi 8è")
+        self.assertEqual(memory.forget(self.admin, "Reyinyon"), 1)
+        memory.learn(self.admin, "A")
+        memory.learn(self.admin, "B")
+        self.assertEqual(memory.clear(self.admin), 2)
+
+    def test_remember_fact_tool(self):
+        from gaybai import tools
+        from gaybai.models import GaybMemory
+        r = tools.execute_tool(self.admin, "remember_fact",
+                               {"content": "Direktè a pito rapò chak vandredi"}, confirmed=True)
+        self.assertTrue(r["ok"])
+        self.assertTrue(GaybMemory.objects.filter(kind="explicit").exists())
+
+    def test_memory_injected_in_conversation(self):
+        from gaybai import memory
+        memory.learn(self.admin, "Pwojè kanteen lan: budje 50000 HTG", kind="context")
+        payloads = [json.dumps({"reply": "Dakò."})]
+        captured = {}
+        def fake_chat(messages):
+            captured["system"] = messages[0]["content"]
+            return next(iter(payloads))
+        with mock.patch("gaybai.agent.llm.chat", side_effect=fake_chat):
+            self.client.force_login(self.admin)
+            self.client.post("/gayb/chat/", {"message": "Kite nou pale de kanteen an"},
+                             content_type="application/json")
+        self.assertIn("MEMWA", captured["system"])
+        self.assertIn("kanteen", captured["system"])
+
+
+class NewToolsTest(BaseTest):
+    """V5 - Nouvo zouti jesyon."""
+
+    def test_create_subject(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.secretary, "create_subject",
+                               {"name": "Fisik", "code": "PHY", "coefficient": 2},
+                               confirmed=True)
+        self.assertTrue(r["ok"])
+        self.assertTrue(Subject.objects.filter(code="PHY").exists())
+
+    def test_create_subject_bad_coefficient(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.secretary, "create_subject",
+                               {"name": "X", "code": "X1", "coefficient": 99},
+                               confirmed=True)
+        self.assertFalse(r["ok"])
+
+    def test_save_grade_and_bulletin(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.admin, "save_grade",
+                               {"student_id": self.student.id, "subject_id": self.math.id,
+                                "period": "T1", "score": 85}, confirmed=True)
+        self.assertTrue(r["ok"])
+        prof = User.objects.create_user(username="profb", password="test1234!", role="professeur")
+        b = tools.execute_tool(prof, "student_bulletin",
+                               {"student_id": self.student.id, "period": "T1"})
+        self.assertTrue(b["ok"])
+        self.assertEqual(b["result"]["student"], "Marie Jean")
+        self.assertEqual(str(b["result"]["average"]), "85.00")
+
+    def test_save_grade_out_of_range(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.admin, "save_grade",
+                               {"student_id": self.student.id, "subject_id": self.math.id,
+                                "period": "T1", "score": 120}, confirmed=True)
+        self.assertFalse(r["ok"])
+
+    def test_save_attendance(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.admin, "save_attendance",
+                               {"student_id": self.student.id, "date": "2026-12-10",
+                                "kind": "retard"}, confirmed=True)
+        self.assertTrue(r["ok"])
+
+    def test_fee_payment_tools(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.admin, "create_fee",
+                               {"student_id": self.student.id, "label": "T1",
+                                "amount_due": 3000}, confirmed=True)
+        self.assertTrue(r["ok"])
+        fee_id = r["result"]["fee_id"]
+        p = tools.execute_tool(self.admin, "record_payment",
+                               {"fee_id": fee_id, "amount": 3000}, confirmed=True)
+        self.assertTrue(p["ok"])
+        self.assertEqual(p["result"]["is_paid"], True)
+
+    def test_struggling_students(self):
+        from gaybai import tools
+        self.student.grades.create(subject=self.math, period="T1", score=30)
+        r = tools.execute_tool(self.admin, "struggling_students", {"threshold": 50})
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["result"][0]["matricule"], self.student.matricule)
+
+    def test_list_tools_read_only(self):
+        from gaybai import tools
+        r = tools.execute_tool(self.parent, "list_classrooms", {})
+        self.assertTrue(r["ok"])  # non imen, pa done timoun
+        r2 = tools.execute_tool(self.parent, "list_teachers", {})
+        self.assertFalse(r2["ok"])
+
+
 class SecurityFixTest(BaseTest):
-    """Korèksyon sekirite Pakèt 5: bug odit konfimasyon + pwoteksyon API elèv."""
+    """Korèksyon sekirite: odit konfimasyon + pwoteksyon API elèv."""
 
     def test_confirmed_action_writes_audit(self):
-        """Konfimasyon an pa dwe tonbe: audit la dwe enpòte nan agent.py."""
-        from gaybai import agent, tools
-        self.assertTrue(hasattr(agent, "audit"))
+        from gaybai import tools
         from gaybai.models import AuditLog
         args = {"first_name": "Ti", "last_name": "Moun", "gender": "F"}
         r1 = tools.execute_tool(self.admin, "create_student", args)
@@ -313,7 +543,6 @@ class SecurityFixTest(BaseTest):
         self.assertTrue(AuditLog.objects.filter(action="create_student", status="ok").exists())
 
     def test_parent_blocked_from_students_api(self):
-        """API /api/students/ se done timoun: paran pa gen dwa wè l."""
         self.client.force_login(self.parent)
         r = self.client.get("/api/students/")
         self.assertEqual(r.status_code, 403)
@@ -326,7 +555,6 @@ class SecurityFixTest(BaseTest):
         self.assertEqual(r.json()["students"][0]["matricule"], self.student.matricule)
 
     def test_csrf_not_exempt(self):
-        """Pa gen csrf_exempt kounye a: tout POST API pwoteje."""
         from gaybai import views as gviews
         from school import views as sviews
         for v in (gviews.chat, sviews.api_save_grade, sviews.api_save_attendance,
@@ -336,7 +564,7 @@ class SecurityFixTest(BaseTest):
 
 
 class RobustnessTest(BaseTest):
-    """Pakèt 6: otantifikasyon sou POST API + jesyon JSON pa valab."""
+    """Otantifikasyon sou POST API + jesyon JSON pa valab."""
 
     def test_anonymous_post_grade_not_500(self):
         r = self.client.post("/api/grades/save/", {}, content_type="application/json")
@@ -358,8 +586,12 @@ class RobustnessTest(BaseTest):
         r = self.client.post("/gayb/chat/", b"{{{", content_type="application/json")
         self.assertEqual(r.status_code, 400)
 
+    def test_json_list_body_rejected(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/gayb/chat/", b"[1,2,3]", content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+
     def test_login_required_on_post_apis(self):
-        """Chak POST API gen @login_required (verifye pa tèks sous la)."""
         from school import views as sviews
         for v in (sviews.api_save_grade, sviews.api_save_attendance,
                   sviews.api_create_fee, sviews.api_record_payment):
