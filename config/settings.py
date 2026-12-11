@@ -110,3 +110,28 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
 }
+
+# ---- Vwa ElevenLabs (GAYB Voice) ----
+# Si ELEVENLABS_API_KEY oswa ELEVENLABS_VOICE_ID vid, front a retounen
+# otomatikman sou Web Speech API navigatè a.
+ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
+# Chwazi yon vwa nan bibliyotèk ou: https://elevenlabs.io/app/voices
+# eleven_multilingual_v2 pale franse byen; pou yon aksan kreyòl vrè,
+# kreye oswa kloane yon vwa ak aksan ayisyen (Voice Design) epi mete ID li la.
+ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "")
+ELEVENLABS_MODEL = os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2")
+
+# ---- Bazdone (opsyonèl) ----
+# Defo a rete SQLite. DB_ENGINE=django.db.backends.postgresql ap aktive
+# PostgreSQL (DB_NAME, DB_USER, DB_PASSWORD, DB_HOST, DB_PORT nan .env).
+if os.getenv("DB_ENGINE") == "django.db.backends.postgresql":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv("DB_NAME", "gaybai"),
+            "USER": os.getenv("DB_USER", "gaybai"),
+            "PASSWORD": os.getenv("DB_PASSWORD", ""),
+            "HOST": os.getenv("DB_HOST", "127.0.0.1"),
+            "PORT": os.getenv("DB_PORT", "5432"),
+        }
+    }
