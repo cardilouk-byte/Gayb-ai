@@ -5,15 +5,18 @@ from django.views.decorators.http import require_POST
 
 from school import services as svc
 
-from . import agent, tools
+from . import agent, llm
 
 
 def _json_body(request):
     """Parse kò JSON demann lan. Retounen (data, None) oswa (None, repons 400)."""
     try:
-        return json.loads(request.body or b"{}"), None
+        data = json.loads(request.body or b"{}")
     except (ValueError, UnicodeDecodeError):
         return None, JsonResponse({"error": "JSON pa valab."}, status=400)
+    if not isinstance(data, dict):
+        return None, JsonResponse({"error": "JSON a dwe yon objè (ex: {\"message\": \"...\"})."}, status=400)
+    return data, None
 
 
 def dashboard_data(request):
@@ -37,7 +40,7 @@ def dashboard_data(request):
             {"type": "backup", "text": "Sovgad: sèvi ak kòmand 'python manage.py dumpdata' regilyèman."},
         ],
         "tasks": tasks,
-        "online": tools.is_online(),
+        "online": llm.is_online(),
     })
 
 

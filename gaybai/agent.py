@@ -3,11 +3,18 @@
 Sik la:
 1. Si itilizatè a gen yon aksyon ki tann konfimasyon (PendingAction) epi
    li reponn "wi / konfime / ok", n egzekite aksyon an kounye a.
+   Chak itilizatè gen SÈLMAN yon aksyon ki tann nan yon moman done:
+   lè nouvo aksyon mande konfimasyon, ansyen an anile otomatikman.
 2. Sinon n voye demann an bay modèl IA a ak lis zouti yo.
 3. Si modèl la mande yon zouti ki chanje done, tools.execute_tool pa
    egzekite l jiskaske gen konfimasyon; n anrejistre yon PendingAction
    epi GAYB AI mande itilizatè a konfime.
 4. Tout bagay anrejistre nan Conversation + AuditLog.
+
+Validasyon JSON: yon repons modèl ki gen JSON valab men ki pa gen bon
+estrikti (pa gen "reply" ni "tool", zouti ki pa egziste, paramèt ki manke
+oswa ki pa bon tip) pa fè sistèm nan tonbe. N voye yon mesaj erè
+estriktire bay modèl la pou li reeseye (maksimum 5 etap).
 
 Si modèl IA pa disponib (pa gen entènèt, pa gen kle), GAYB AI mòd lokal
 reponn ak rechèch dirèk nan bazdone a pou kesyon senp yo.
@@ -34,6 +41,9 @@ Règ ou:
 CONFIRM_WORDS = ("wi", "oui", "yes", "ok", "konfime", "confirmé", "confirme", "confirmer",
                  "aprouve", "approuve", "fè l", "fe l", "go")
 
+# Tip JSON ki akseptab pou chak tip paramèt schema
+_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool}
+
 
 def _history(user, limit=20):
     msgs = Conversation.objects.filter(user=user).order_by("-id")[:limit]
@@ -59,21 +69,33 @@ def _local_fallback(question):
 
 
 def _try_confirm_pending(user, message):
-    """Si itilizatè a konfime yon aksyon ki tann, egzekite l. Retounen dict oswa None."""
-    pending = PendingAction.objects.filter(user=user).first()
+    """Si itilizatè a konfime yon aksyon ki tann, egzekite l. Retounen dict oswa None.
+
+    Chak itilizatè gen yon sèl aksyon ki tann: nou pran dènye a (pi resan an).
+    """
+    pending = PendingAction.objects.filter(user=user).order_by("-id").first()
     if not pending:
         return None
     if message.strip().lower() in CONFIRM_WORDS:
         PendingAction.objects.filter(id=pending.id).delete()
-        result = tools.execute_tool(user, pending.tool, json.loads(pending.arguments),
-                                    confirmed=True)
+        try:
+            args = json.loads(pending.arguments)
+            if not isinstance(args, dict):
+                raise ValueError("agiman yo pa yon objè")
+        except (ValueError, TypeError):
+            audit.log(user, f"confirm_{pending.tool}", pending.arguments[:500],
+                      status="failed", detail="Agiman ki tann yo pa JSON valide.")
+            return {"reply": "⚠ Aksyon ki tann lan pa gen agiman valide. Anile l epi "
+                             "fè demann lan ankò.",
+                    "tool_results": [], "mode": "invalid_pending"}
+        result = tools.execute_tool(user, pending.tool, args, confirmed=True)
         audit.log(user, f"confirm_{pending.tool}", pending.arguments[:500],
                   status="confirmed" if result.get("ok") else "failed",
                   detail=str(result)[:300])
         reply = ("✅ Konfime. Mwen egzekite: " + pending.tool + ". Rezilta: "
                  + json.dumps(result.get("result", result.get("error")), default=str, ensure_ascii=False))
         return {"reply": reply,
-                "tool_results": [{"tool": pending.tool, "arguments": json.loads(pending.arguments),
+                "tool_results": [{"tool": pending.tool, "arguments": args,
                                   "result": result}],
                 "mode": "confirmed"}
     # Lòt demann: n anile aksyon ki tann nan pou sekirite.
@@ -106,6 +128,47 @@ def handle_message(user, message):
     return {"reply": reply, "tool_results": tool_results, "mode": mode}
 
 
+def _validate_tool_call(name, args):
+    """Verifye estrikti yon apèl zouti. Retounen mesaj erè, oswa None si li bon."""
+    if not isinstance(name, str):
+        return 'Champ "tool" dwe yon chaen karaktè (non zouti a).'
+    tool = next((t for t in tools.TOOLS if t["name"] == name), None)
+    if not tool:
+        return f"Zouti '{name}' pa egziste. Chwazi nan lis ZOUTI DISPO yo."
+    if args is None:
+        args = {}
+    if not isinstance(args, dict):
+        return 'Champ "arguments" dwe yon objè JSON (ex: {"term": "Jean"}).'
+    props = tool["parameters"].get("properties", {})
+    for req in tool["parameters"].get("required", []):
+        if req not in args or args[req] in (None, ""):
+            return f"Paramè obligatwa '{req}' ki manke pou zouti '{name}'."
+    for key, value in args.items():
+        if key not in props:
+            return f"Paramè '{key}' pa nan schema zouti '{name}'. Paramè ki genyen: {list(props)}."
+        expected = props[key].get("type")
+        enum = props[key].get("enum")
+        if enum is not None and value not in enum:
+            return f"Paramè '{key}' dwe youn nan: {enum}. Ou voye: {value!r}."
+        if expected in _TYPES and value is not None:
+            if isinstance(value, bool) and expected != "boolean":
+                return f"Paramè '{key}' dwe tip {expected}, pa booléen."
+            if not isinstance(value, _TYPES[expected]):
+                return f"Paramè '{key}' dwe tip {expected}. Ou voye {type(value).__name__}."
+    return None
+
+
+def _retry_message(raw, error):
+    """Konstwi mesaj koreksyon pou modèl la lè JSON li pa gen bon estrikti."""
+    return [
+        {"role": "assistant", "content": raw},
+        {"role": "user", "content":
+            "Repons ou pa valide: " + error + "\n"
+            'Reponn ankò SÈLMAN ak JSON: {"reply": "..."} oswa '
+            '{"tool": "<non zouti>", "arguments": {...}}.'},
+    ]
+
+
 def _run_llm_with_tools(user, messages):
     tool_results = []
     tool_menu = "\n".join(f"- {t['name']}: {t['description']} (params: {json.dumps(t['parameters'])})"
@@ -123,12 +186,23 @@ def _run_llm_with_tools(user, messages):
         payload = _extract_json(raw)
         if payload is None:
             return raw, tool_results
+        # Validasyon estrikti: JSON valab men ki pa bon fòm pa dwe fè sistèm nan tonbe.
+        if not isinstance(payload, dict):
+            messages = messages + _retry_message(raw, "Repons lan pa yon objè JSON.")
+            continue
         if "reply" in payload:
             return payload["reply"], tool_results
         name, args = payload.get("tool"), payload.get("arguments", {})
+        error = _validate_tool_call(name, args)
+        if error:
+            messages = messages + _retry_message(raw, error)
+            continue
         result = tools.execute_tool(user, name, args)
         tool_results.append({"tool": name, "arguments": args, "result": result})
         if result.get("needs_confirmation"):
+            # Yon sèl aksyon ki tann pa itilizatè: anile ansyen an pou evite
+            # konfizyon lè itilizatè a reponn "wi".
+            PendingAction.objects.filter(user=user).delete()
             PendingAction.objects.create(user=user, tool=name, arguments=json.dumps(args))
             return ("⚠ Sa pral chanje done nan sistèm nan. Konfime ou vle m fè sa? "
                     "(Reponn 'wi' pou konfime, oswa ekri lòt bagay pou anile.)"), tool_results
