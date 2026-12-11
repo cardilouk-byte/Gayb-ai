@@ -151,7 +151,9 @@ TOOLS = [
             "required": ["teacher_id", "classroom_id"],
         },
         "min_role": "admin",
-        "run": lambda user, args: {"assigned": True, "classe": svc.assign_teacher_to_class(user, args["teacher_id"], args["classroom_id"]).name},
+        "run": lambda user, args: {"assigned": True, "teacher_id": args["teacher_id"],
+                                  "classroom_id": args["classroom_id"],
+                                  "classe": svc.assign_teacher_to_class(user, args["teacher_id"], args["classroom_id"]).name},
     },
     {
         "name": "student_average",
