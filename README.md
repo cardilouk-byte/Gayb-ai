@@ -3,21 +3,38 @@
 Aplikasyon jesyon lekòl pou Ayiti ak yon asistan IA reyèl (GAYB AI)
 ki gen aksè kontwole sou done lekòl la.
 
+## Sekirite (pwen ki enpòtan)
+
+- **Koneksyon**: tout wòl (Sekretè, Direktè, Pwofesè, Paran...) konekte sou
+  `/kont/konekte/`, pa sou login admin an. `is_staff` sèlman pou `/admin/`.
+- **Konfidansyalite done timoun**: zouti `search_students`, `student_average`,
+  `class_performance`, `repeated_absences` mande wòl **professeur+**.
+  Paran ak elèv pa ka chèche done lòt timoun via GAYB AI.
+- **Konfimasyon iman**: tout zouti ki chanje done (kreye elèv/pwofesè/klas,
+  modifye fich, afekte pwofesè) pa egzekite jiskaske itilizatè a reponn "wi".
+  GAYB AI mande konfimasyon, epi anile l si ou reponn lòt bagay.
+- **Pwodiksyon**: aplikasyon an refize demare ak `DEBUG=False` san yon
+  `SECRET_KEY` vrè nan `.env`.
+- Aksyon sensitif (efase, kloti ane, restorè backup) pa ekspoze kòm zouti:
+  yo rete manyèl nan /admin/.
+
 ## Enstalisyon (Windows)
 
 ```bat
-cd smartschool
+cd Gayb-ai
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env    # epi ouvri .env pou mete SECRET_KEY ak MISTRAL_API_KEY
 python manage.py migrate
 python manage.py createsuperuser
+python manage.py test     # 30+ tès dwe pase
 python manage.py runserver
 ```
 
-Louvri http://127.0.0.1:8000 - ou pral mande konekte, apre w ap wè
-Dashboard entèlijan + Chat GAYB AI.
+Louvri http://127.0.0.1:8000/kont/konekte/ pou konekte. Apre w ap wè
+Dashboard entèlijan + Chat GAYB AI, epi lyen "Jesyon lekòl la"
+(nòt, absans, peman).
 
 ## Konfigirasyon API
 
@@ -42,12 +59,12 @@ rechèch elèv ak lòt fonksyon bazdone kontinye mache (san konvèsasyon avanse)
 ## Ki jan GAYB AI mache (achitekti)
 
 ```
-Admin ekri/pale  →  index.html (Web Speech API pou vwa)
+Admin ekri/pale  →  index.html (Web Speech API pou vwa, repons an vwa)
                  →  POST /gayb/chat/
-                 →  gaybai/agent.py (sèvo + bouk planifikasyon)
+                 →  gaybai/agent.py (sèvo + bouk planifikasyon + konfimasyon)
                  →  gaybai/llm.py   (Mistral API → Ollama → mòd lokal)
-                 →  gaybai/tools.py (12 zouti kontwole)
-                 →  school/services.py (verifye pèmisyon + aji sou done reyèl)
+                 →  gaybai/tools.py (12 zouti kontwole + pèmisyon)
+                 →  school/services.py (validasyon + done reyèl)
                  →  AuditLog (tout aksyon anrejistre)
 ```
 
@@ -56,25 +73,24 @@ Pwen sekirite:
   nan `gaybai/tools.py` ak paramèt JSON valide.
 - Chak zouti gen yon `min_role`. `execute_tool` verifye wòl itilizatè a
   anvan egzekisyon; refi yo anrejistre nan jounal odit.
-- Aksyon sensitif (efase, kloti ane, restorè backup) pa ekspoze kòm zouti:
-  yo rete manyèl nan /admin/.
+- Zouti `CONFIRMATION_TOOLS` mande konfimasyon iman (PendingAction).
 
 ## Zouti GAYB AI genyen kounye a
 
 | Zouti | Wòl minimòm | Sa li fè |
 |---|---|---|
-| get_school_stats | nenpòt | Kantite elèv/fi/gason/pwofesè/klas |
-| search_students | nenpòt | Chèche elèv pa non/matricule |
-| student_average | nenpòt | Mwayèn yon elèv |
-| class_performance | nenpòt | Pèfòmans yon klas |
-| repeated_absences | nenpòt | Elèv ki gen absans repete |
-| create_student | secretaire | Enskri elèv (matricule otomatik) |
-| update_student | secretaire | Modifye fich elèv |
+| get_school_stats | nenpòt | Kantite elèv/fi/gason/pwofesè/klas (pa gen done pèsonèl) |
+| search_students | professeur | Chèche elèv pa non/matricule |
+| student_average | professeur | Mwayèn yon elèv |
+| class_performance | professeur | Pèfòmans yon klas |
+| repeated_absences | professeur | Elèv ki gen absans repete |
+| create_student | secretaire | Enskri elèv (matricule otomatik) + konfimasyon |
+| update_student | secretaire | Modifye fich elèv + konfimasyon |
 | finance_summary | directeur | Bilan finansye |
 | students_with_debt | directeur | Elèv ki dwe frè |
-| create_teacher | admin | Kreye kont pwofesè |
-| create_classroom | admin | Kreye klas |
-| assign_teacher_to_class | admin | Plase pwofesè nan klas |
+| create_teacher | admin | Kreye kont pwofesè + konfimasyon |
+| create_classroom | admin | Kreye klas + konfimasyon |
+| assign_teacher_to_class | admin | Plase pwofesè nan klas + konfimasyon |
 
 ## Tès
 
@@ -82,15 +98,14 @@ Pwen sekirite:
 python manage.py test
 ```
 
-Tès yo kouvri: matricule otomatik, statistik, mwayèn, finans,
-pèmisyon (parent refize, admin otorize), odit, ajan ak modèl moke,
-mòd lokal san entènèt, e chat san koneksyon (403).
+Tès yo kouvri: koneksyon pou tout wòl, konfidansyalite (paran bloke),
+konfimasyon iman (tann + konfime + anile), matricule otomatik, statistik,
+mwayèn, finans, pèmisyon, odit, ajan ak modèl moke, mòd lokal, validasyon.
 
 ## Pwochain etap (pa implemente ankò - pa manti)
 
-- Emplois du temps (AI Scheduler): pa gen modèl orè nan bazdone a.
-- Sauvegarde/Restauration pa GAYB AI: fèt manyèl ak `dumpdata`/`loaddata`
-  pou sekirite done timoun yo.
-- Site vitrine: pa gen modil ankò; sèlman Super Admin ka konfigire l lè l ap egziste.
-- Voix: rekonèt vwa ak Web Speech API (Chrome/Edge); li reponn an vwa
-  se pwochen etap la.
+- **Pòtay paran/elèv**: pa gen ekran pou paran/elèv wè nòt pitit yo ankò.
+- **PostgreSQL**: bazdone a se SQLite; li pa adapte pou plizyè itilizatè
+  an menm tan nan yon lekòl reyèl.
+- **Sovgad otomatik**: fèt manyèl ak `dumpdata`/`loaddata` kounye a.
+- Emplois du temps (AI Scheduler) ak site vitrine: pa gen modil ankò.

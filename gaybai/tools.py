@@ -4,7 +4,11 @@ Chak zouti = yon fonksyon reyèl nan school.services.py.
 GAYB AI pa gen dwa ekri SQL ni kòd Python lib: li sèlman rele zouti sa yo,
 e `execute_tool` verifye pèmisyon itilizatè a anvan chak egzekisyon.
 
-Schema (JSON Schema) sa yo se sa modèl Mistral la resevwa pou "tool calling".
+Konfidansyalite: zouti ki ekspoze done timoun yo mande omwen wòl
+professeur. Paran ak elèv pa ka chèche done lòt timoun.
+
+Konfimasyon iman: zouti ki chanje done (CONFIRMATION_TOOLS) pa egzekite
+jiskaske itilizatè a konfime. Gade agent.py pou sik konfimasyon an.
 """
 
 from school import services as svc
@@ -15,14 +19,14 @@ from . import audit
 TOOLS = [
     {
         "name": "get_school_stats",
-        "description": "Sa lekòl la genyen kounye a: kantite elèv, fi, gason, pwofesè, klas.",
+        "description": "Sa lekòl la genyen kounye a: kantite elèv, fi, gason, pwofesè, klas. Pa gen done pèsonèl.",
         "parameters": {"type": "object", "properties": {}},
         "min_role": "any",
         "run": lambda user, args: svc.school_stats(),
     },
     {
         "name": "search_students",
-        "description": "Chèche elèv pa non oswa matricule. Pa manti: 'term' pou rechèch la.",
+        "description": "Chèche elèv pa non oswa matricule (done timoun: mande wòl pwofesè+).",
         "parameters": {
             "type": "object",
             "properties": {
@@ -30,7 +34,7 @@ TOOLS = [
                 "classroom_id": {"type": "integer", "description": "ID klas (opsyonèl)"},
             },
         },
-        "min_role": "any",
+        "min_role": "professeur",
         "run": lambda user, args: [
             {"id": s.id, "matricule": s.matricule, "nom": s.full_name, "classe": s.classroom.name if s.classroom else None}
             for s in svc.search_students(args.get("term", ""), args.get("classroom_id"))[:20]
@@ -38,7 +42,7 @@ TOOLS = [
     },
     {
         "name": "create_student",
-        "description": "Enskri yon nouvo elèv. Bezwen first_name, last_name, gender (F oswa M).",
+        "description": "Enskri yon nouvo elèv. Bezwen first_name, last_name, gender (F oswa M). Mande konfimasyon.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -56,7 +60,7 @@ TOOLS = [
     },
     {
         "name": "update_student",
-        "description": "Modifye fich yon elèv ki egziste deja (non, paran, klas...).",
+        "description": "Modifye fich yon elèv ki egziste deja (non, paran, klas...). Mande konfimasyon.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -70,7 +74,7 @@ TOOLS = [
     },
     {
         "name": "create_teacher",
-        "description": "Kreye yon kont pwofesè ak profil. Bezwen username, first_name, last_name.",
+        "description": "Kreye yon kont pwofesè ak profil. Bezwen username, first_name, last_name. Mande konfimasyon.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -86,7 +90,7 @@ TOOLS = [
     },
     {
         "name": "create_classroom",
-        "description": "Kreye yon klas. Bezwen name (ex: '6e A') ak level.",
+        "description": "Kreye yon klas. Bezwen name (ex: '6e A') ak level. Mande konfimasyon.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -101,7 +105,7 @@ TOOLS = [
     },
     {
         "name": "assign_teacher_to_class",
-        "description": "Plase yon pwofesè kòm pwofesè prensipal yon klas.",
+        "description": "Plase yon pwofesè kòm pwofesè prensipal yon klas. Mande konfimasyon.",
         "parameters": {
             "type": "object",
             "properties": {"teacher_id": {"type": "integer"}, "classroom_id": {"type": "integer"}},
@@ -112,38 +116,38 @@ TOOLS = [
     },
     {
         "name": "student_average",
-        "description": "Kalkile mwayèn yon elèv (tout matyè) pou yon peryòd opsyonèl (T1/T2/T3).",
+        "description": "Kalkile mwayèn yon elèv (done timoun: mande wòl pwofesè+).",
         "parameters": {
             "type": "object",
             "properties": {"student_id": {"type": "integer"}, "period": {"type": "string", "enum": ["T1", "T2", "T3"]}},
             "required": ["student_id"],
         },
-        "min_role": "any",
+        "min_role": "professeur",
         "run": lambda user, args: svc.student_average(
             svc.search_students().get(id=args["student_id"]), args.get("period")
         ),
     },
     {
         "name": "class_performance",
-        "description": "Analiz pèfòmans yon klas: mwayèn jeneral ak kantite nòt.",
+        "description": "Analiz pèfòmans yon klas: mwayèn jeneral ak kantite nòt (done timoun: pwofesè+).",
         "parameters": {
             "type": "object",
             "properties": {"classroom_id": {"type": "integer"}, "period": {"type": "string", "enum": ["T1", "T2", "T3"]}},
             "required": ["classroom_id"],
         },
-        "min_role": "any",
+        "min_role": "professeur",
         "run": lambda user, args: svc.class_performance(
             Classroom.objects.get(id=args["classroom_id"]), args.get("period")
         ),
     },
     {
         "name": "repeated_absences",
-        "description": "Lis elèv ki gen absans repete (pa defo: 3 oswa plis).",
+        "description": "Lis elèv ki gen absans repete (done timoun: pwofesè+).",
         "parameters": {
             "type": "object",
             "properties": {"min_count": {"type": "integer"}},
         },
-        "min_role": "any",
+        "min_role": "professeur",
         "run": lambda user, args: list(svc.repeated_absences(args.get("min_count", 3))),
     },
     {
@@ -169,7 +173,7 @@ TOOLS = [
 ROLE_RANK = {"any": 0, "eleve": 0, "parent": 0, "professeur": 1, "secretaire": 2,
              "directeur": 3, "admin": 4, "superadmin": 5}
 
-# Aksyon ki mande konfimasyon iman anvan egzekisyon
+# Aksyon ki mande konfimasyon iman anvan egzekisyon (règ #3 nan README a)
 CONFIRMATION_TOOLS = {"create_student", "update_student", "create_teacher",
                       "create_classroom", "assign_teacher_to_class"}
 
@@ -189,11 +193,13 @@ def tools_schema():
     ]
 
 
-def execute_tool(user, name, arguments):
+def execute_tool(user, name, arguments, confirmed=False):
     """Egzekite yon zouti ak kontwòl pèmisyon + jounal odit.
 
-    Retounen dict {ok, result?} oswa {ok: False, error}.
-    Pa janm leve eksepsyon pou modèl la ka wè erè a epi korije l.
+    - Zouti nan CONFIRMATION_TOOLS pa egzekite san `confirmed=True`;
+      nan ka sa a n retounen {needs_confirmation: True} san manyipe done.
+    - Retounen dict {ok, result?} oswa {ok: False, error}.
+    - Pa janm leve eksepsyon pou modèl la ka wè erè a epi korije l.
     """
     tool = next((t for t in TOOLS if t["name"] == name), None)
     if not tool:
@@ -206,6 +212,9 @@ def execute_tool(user, name, arguments):
         return {"ok": False,
                 "error": f"Ou ({user.role}) pa gen otorizasyon pou aksyon '{name}'. "
                          f"Li mande wòl: {tool['min_role']}."}
+    # Konfimasyon iman: pa egzekite jiskaske itilizatè a di wi.
+    if name in CONFIRMATION_TOOLS and not confirmed:
+        return {"ok": True, "needs_confirmation": True, "tool": name, "arguments": arguments}
     try:
         result = tool["run"](user, arguments or {})
     except Exception as exc:

@@ -3,12 +3,28 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-insecure-key-change-me")
-DEBUG = os.getenv("DEBUG", "True") == "True"
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+DEBUG = os.getenv("DEBUG", "False") == "True"
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+
+# ---- Kontwòl sekirite pou pwodiksyon ----
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = "dev-insecure-key-change-me"
+    else:
+        raise ImproperlyConfigured(
+            "SECRET_KEY pa defini. Kreye yon kle sekirè nan .env: "
+            'python -c "import secrets; print(secrets.token_urlsafe(50))"'
+        )
+if not DEBUG and (SECRET_KEY.startswith("dev-insecure") or "chanje-sekre" in SECRET_KEY):
+    raise ImproperlyConfigured(
+        "Ou ap kouri an pwodiksyon (DEBUG=False) ak yon SECRET_KEY dev. "
+        "Chanje l nan .env kounye a.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -80,7 +96,11 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "mistral")
 GAYB_LANG = os.getenv("GAYB_LANG", "ht")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-LOGIN_URL = "admin:login"
+# Tout wòl (secretaire, directeur, professeur, parent...) konekte sou pòtay la,
+# pa sou login admin an. LOGIN_URL poin sou paj login pwòp nou an.
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "index"
+LOGOUT_REDIRECT_URL = "login"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
