@@ -596,3 +596,45 @@ class RobustnessTest(BaseTest):
         for v in (sviews.api_save_grade, sviews.api_save_attendance,
                   sviews.api_create_fee, sviews.api_record_payment):
             self.assertIn("login_required", inspect.getsource(v))
+
+
+class ActionSafetyTest(BaseTest):
+    """Pakè 8: pa gen fo siksè, pa gen done pèsonèl nan memwa."""
+
+    def test_memory_never_stores_personal_data(self):
+        from gaybai import agent
+        from gaybai.models import GaybMemory
+        agent._learn_action(
+            self.secretary, "create_student",
+            {"first_name": "Marie", "last_name": "Jean", "phone": "37123456",
+             "parent_name": "Rose", "classe": "6e A"},
+            "✔ Verifye nan bazdone a.")
+        texts = " ".join(m.content for m in GaybMemory.objects.all())
+        self.assertNotIn("Marie", texts)
+        self.assertNotIn("Jean", texts)
+        self.assertNotIn("37123456", texts)
+        self.assertNotIn("Rose", texts)
+        self.assertIn("6e A", texts)
+
+    def test_confirmation_never_reports_false_success(self):
+        from gaybai import agent
+        from gaybai.models import PendingAction
+        PendingAction.objects.create(
+            user=self.secretary, tool="create_student",
+            arguments=json.dumps({"first_name": "X", "last_name": "Y", "gender": "F"}))
+        with mock.patch.object(agent.tools, "execute_tool",
+                               return_value={"ok": True, "result": {}}):
+            out = agent._try_confirm_pending(self.secretary, "wi")
+        self.assertIsNotNone(out)
+        # Rezilta a di "ok" men verifikasyon bazdone a PA JWENN elèv la:
+        # GAYB pa dwe deklare siksè.
+        self.assertIn("PA KA VERIFYE", out["reply"])
+
+    def test_assign_teacher_verification_checks_right_teacher(self):
+        from gaybai import agent
+        self.cls.main_teacher = None
+        self.cls.save()
+        verif = agent._verify_action(
+            self.secretary, "assign_teacher_to_class",
+            {"classe": "6e A", "professeur": "pwof.mister"});
+        self.assertIn("PA JWENN", verif)
