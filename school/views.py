@@ -15,20 +15,35 @@ BLOCKED_CHILD_ROLES = ("eleve", "parent")
 def _json_body(request):
     """Parse kò JSON demann lan. Retounen (data, None) oswa (None, repons 400)."""
     try:
-        return json.loads(request.body or b"{}"), None
+        data = json.loads(request.body or b"{}")
     except (ValueError, UnicodeDecodeError):
         return None, JsonResponse({"error": "JSON pa valab."}, status=400)
+    if not isinstance(data, dict):
+        return None, JsonResponse({"error": "JSON a dwe yon objè."}, status=400)
+    return data, None
 
 
 def _school_user(request):
-    """Retounen (user, None) si ou gen dwa jere lekòl la, sinon (None, repons 403).
-
-    Tout view ki sèvi ak li gen @login_required anvan, kidonk itilizatè a
-    toujou otantifye lè li rive la.
-    """
+    """Retounen (user, None) si ou gen dwa jere lekòl la, sinon (None, repons 403)."""
     if not request.user.can_manage_school():
         return None, JsonResponse({"error": "Ou pa gen dwa aksè modil jesyon an."}, status=403)
     return request.user, None
+
+
+def _service_result(result):
+    """Anvlope rezilta yon sèvis nan yon repons 200."""
+    return JsonResponse({"ok": True, "result": result})
+
+
+def _service_error(exc):
+    """Konvèti eksepsyon sèvis an kòd HTTP kòrèk (pa janm 500 sou demann move)."""
+    if isinstance(exc, PermissionError):
+        return JsonResponse({"error": str(exc)}, status=403)
+    if isinstance(exc, LookupError):
+        return JsonResponse({"error": str(exc)}, status=404)
+    if isinstance(exc, (ValueError, TypeError)):
+        return JsonResponse({"error": str(exc)}, status=400)
+    raise exc  # vrè erè sèvè: Django ap fè 500
 
 
 @login_required
@@ -83,16 +98,18 @@ def api_fees(request):
 @login_required
 @require_POST
 def api_save_grade(request):
-    """Otantifye + CSRF + JSON valide: pa gen erè 500 sou demann move."""
     user, err = _school_user(request)
     if err:
         return err
     d, err = _json_body(request)
     if err:
         return err
-    result = svc.save_grade(user, d.get("student_id"), d.get("subject_id"),
-                            d.get("period"), d.get("score"))
-    return JsonResponse({"ok": True, "result": result})
+    try:
+        result = svc.save_grade(user, d.get("student_id"), d.get("subject_id"),
+                                d.get("period"), d.get("score"))
+    except (ValueError, TypeError, LookupError, PermissionError) as exc:
+        return _service_error(exc)
+    return _service_result(result)
 
 
 @login_required
@@ -104,9 +121,12 @@ def api_save_attendance(request):
     d, err = _json_body(request)
     if err:
         return err
-    result = svc.save_attendance(user, d.get("student_id"), d.get("date"),
-                                 d.get("kind"), d.get("justified", False), d.get("note", ""))
-    return JsonResponse({"ok": True, "result": result})
+    try:
+        result = svc.save_attendance(user, d.get("student_id"), d.get("date"),
+                                     d.get("kind"), d.get("justified", False), d.get("note", ""))
+    except (ValueError, TypeError, LookupError, PermissionError) as exc:
+        return _service_error(exc)
+    return _service_result(result)
 
 
 @login_required
@@ -118,8 +138,12 @@ def api_create_fee(request):
     d, err = _json_body(request)
     if err:
         return err
-    f = svc.create_fee(user, d.get("student_id"), d.get("label"), d.get("amount_due"))
-    return JsonResponse({"ok": True, "result": {"fee_id": f.id, "balance": str(f.balance)}})
+    try:
+        f = svc.create_fee(user, d.get("student_id"), d.get("label"), d.get("amount_due"),
+                           d.get("due_date"))
+    except (ValueError, TypeError, LookupError, PermissionError) as exc:
+        return _service_error(exc)
+    return _service_result({"fee_id": f.id, "balance": str(f.balance)})
 
 
 @login_required
@@ -131,5 +155,8 @@ def api_record_payment(request):
     d, err = _json_body(request)
     if err:
         return err
-    result = svc.record_payment(user, d.get("fee_id"), d.get("amount"))
-    return JsonResponse({"ok": True, "result": result})
+    try:
+        result = svc.record_payment(user, d.get("fee_id"), d.get("amount"))
+    except (ValueError, TypeError, LookupError, PermissionError) as exc:
+        return _service_error(exc)
+    return _service_result(result)
