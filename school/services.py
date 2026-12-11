@@ -5,12 +5,13 @@ GAYB AI pa janm ekri SQL dirèkteman: li rele fonksyon sa yo,
 e chak youn verifye pèmisyon itilizatè a anvan li aji.
 """
 
-from decimal import Decimal
+from datetime import date as date_cls
+
+from decimal import Decimal, InvalidOperation
 
 from django.db.models import Avg, Count, Q, Sum
-from django.utils import timezone
 
-from .models import AcademicYear, Attendance, Classroom, Grade, SchoolFee, Student, Subject, User
+from .models import AcademicYear, Attendance, Classroom, Grade, SchoolFee, Student, Subject, Teacher, User
 
 
 # ---------- Ane akademik ----------
@@ -87,6 +88,20 @@ def create_student(actor, data):
     )
 
 
+def _to_int(value, label):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} dwe yon nonb antye, ou te bay: {value!r}")
+
+
+def _to_decimal(value, label):
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError(f"{label} dwe yon nonb, ou te bay: {value!r}")
+
+
 def update_student(actor, student_id, updates):
     if not actor.can_manage_school():
         raise PermissionError("Ou pa gen dwa modifye fich elèv.")
@@ -94,9 +109,23 @@ def update_student(actor, student_id, updates):
     if not s:
         raise LookupError("Elèv pa jwenn.")
     allowed = {"first_name", "last_name", "parent_name", "parent_phone", "classroom_id", "is_active"}
+    clean = {}
     for k, v in updates.items():
-        if k in allowed:
-            setattr(s, k, v)
+        if k not in allowed:
+            continue
+        if k == "classroom_id":
+            cid = _to_int(v, "classroom_id")
+            if not Classroom.objects.filter(id=cid).exists():
+                raise LookupError(f"Klas #{cid} pa egziste.")
+            clean[k] = cid
+        elif k == "is_active":
+            clean[k] = bool(v)
+        else:
+            if not isinstance(v, str):
+                raise ValueError(f"{k} dwe se tèks.")
+            clean[k] = v.strip()
+    for k, v in clean.items():
+        setattr(s, k, v)
     s.save()
     return s
 
@@ -113,7 +142,6 @@ def create_teacher(actor, username, first_name, last_name, specialty=""):
         role="professeur",
         password=User.objects.make_random_password(),
     )
-    from .models import Teacher
     t = Teacher.objects.create(user=user, specialty=specialty)
     return {"user_id": user.id, "teacher_id": t.id, "username": username}
 
@@ -121,10 +149,15 @@ def create_teacher(actor, username, first_name, last_name, specialty=""):
 def assign_teacher_to_class(actor, teacher_id, classroom_id):
     if not actor.can_manage_school():
         raise PermissionError("Ou pa gen dwa fè afektasyon pwofesè.")
-    c = Classroom.objects.filter(id=classroom_id).first()
+    tid = _to_int(teacher_id, "teacher_id")
+    cid = _to_int(classroom_id, "classroom_id")
+    teacher = Teacher.objects.select_related("user").filter(id=tid).first()
+    if not teacher:
+        raise LookupError(f"Pwofesè #{tid} pa egziste.")
+    c = Classroom.objects.filter(id=cid).first()
     if not c:
-        raise LookupError("Klas pa jwenn.")
-    c.main_teacher_id = teacher_id
+        raise LookupError(f"Klas #{cid} pa egziste.")
+    c.main_teacher = teacher
     c.save()
     return c
 
@@ -161,16 +194,43 @@ def student_average(student, period=None):
 def save_grade(actor, student_id, subject_id, period, score):
     if not actor.can_manage_school():
         raise PermissionError("Ou pa gen dwa antre nòt.")
-    if not (0 <= float(score) <= 100):
+    sid = _to_int(student_id, "student_id")
+    subid = _to_int(subject_id, "subject_id")
+    if period not in ("T1", "T2", "T3"):
+        raise ValueError("Peryòd dwe se T1, T2 oswa T3.")
+    if not Student.objects.filter(id=sid).exists():
+        raise LookupError(f"Elève #{sid} pa egziste.")
+    if not Subject.objects.filter(id=subid).exists():
+        raise LookupError(f"Matière #{subid} pa egziste.")
+    score_d = _to_decimal(score, "nòt la")
+    if not (0 <= score_d <= 100):
         raise ValueError("Nòt dwe ant 0 ak 100.")
     g, created = Grade.objects.update_or_create(
-        student_id=student_id, subject_id=subject_id, period=period,
-        defaults={"score": Decimal(str(score)), "created_by": actor},
+        student_id=sid, subject_id=subid, period=period,
+        defaults={"score": score_d, "created_by": actor},
     )
     return {"grade_id": g.id, "created": created}
 
 
 # ---------- Absans ----------
+
+def save_attendance(actor, student_id, day, kind, justified=False, note=""):
+    if not actor.can_manage_school():
+        raise PermissionError("Ou pa gen dwa make absans.")
+    sid = _to_int(student_id, "student_id")
+    if kind not in ("absence", "retard"):
+        raise ValueError("Tip dwe se 'absence' oswa 'retard'.")
+    if not Student.objects.filter(id=sid).exists():
+        raise LookupError(f"Elève #{sid} pa egziste.")
+    if isinstance(day, str):
+        try:
+            day = date_cls.fromisoformat(day)
+        except ValueError:
+            raise ValueError("Dat dwe fòm AAAA-MM-JJ.")
+    a = Attendance.objects.create(
+        student_id=sid, date=day, kind=kind, justified=bool(justified), note=str(note)[:200])
+    return {"attendance_id": a.id, "student": sid, "date": str(a.date), "kind": a.kind}
+
 
 def repeated_absences(min_count=3):
     return (
@@ -183,6 +243,41 @@ def repeated_absences(min_count=3):
 
 
 # ---------- Finans ----------
+
+def create_fee(actor, student_id, label, amount_due, due_date=None):
+    if not actor.can_manage_finance():
+        raise PermissionError("Sèl Admin oswa Directeur ka kreye frè lekòl.")
+    sid = _to_int(student_id, "student_id")
+    if not Student.objects.filter(id=sid).exists():
+        raise LookupError(f"Elève #{sid} pa egziste.")
+    amount = _to_decimal(amount_due, "montan an")
+    if amount <= 0:
+        raise ValueError("Montan an dwe pi gwo pase 0.")
+    f = SchoolFee.objects.create(
+        student_id=sid, label=str(label)[:100], amount_due=amount, due_date=due_date)
+    return f
+
+
+def record_payment(actor, fee_id, amount):
+    """Anrejistre yon peman sou yon frè lekòl. Separe pou odit klè."""
+    if not actor.can_manage_finance():
+        raise PermissionError("Sèl Admin oswa Directeur ka anrejistre peman.")
+    fid = _to_int(fee_id, "fee_id")
+    amount = _to_decimal(amount, "montan an")
+    if amount <= 0:
+        raise ValueError("Montan an dwe pi gwo pase 0.")
+    f = SchoolFee.objects.select_related("student").filter(id=fid).first()
+    if not f:
+        raise LookupError(f"Frè #{fid} pa egziste.")
+    if f.amount_paid + amount > f.amount_due:
+        raise ValueError(
+            f"Peman an depase balans lan ({f.balance} HTG ki rete).")
+    f.amount_paid += amount
+    f.save()
+    return {"fee_id": f.id, "student": f.student.full_name,
+            "paid": str(f.amount_paid), "balance": str(f.balance),
+            "is_paid": f.is_paid}
+
 
 def finance_summary():
     totals = SchoolFee.objects.aggregate(d=Sum("amount_due"), p=Sum("amount_paid"))
@@ -197,5 +292,3 @@ def finance_summary():
 
 def students_with_debt():
     return SchoolFee.objects.filter(balance__gt=0).select_related("student")
-
-

@@ -10,7 +10,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 
-from school.models import AcademicYear, Classroom, SchoolFee, Student, Subject
+from school.models import AcademicYear, Classroom, SchoolFee, Student, Subject, Teacher
 from school.services import finance_summary, school_stats, student_average
 
 User = get_user_model()
@@ -108,7 +108,6 @@ class AgentTest(BaseTest):
         self.assertEqual(data["tool_results"][0]["result"]["students"], 1)
 
     def test_local_fallback_without_llm(self):
-        from gaybai import llm as llm_mod
         with mock.patch("gaybai.agent.llm.chat", side_effect=ConnectionError("no network")):
             self.client.force_login(self.admin)
             r = self.client.post("/gayb/chat/",
@@ -119,4 +118,83 @@ class AgentTest(BaseTest):
 
     def test_chat_requires_login(self):
         r = self.client.post("/gayb/chat/", {"message": "hi"}, content_type="application/json")
+        self.assertEqual(r.status_code, 403)
+
+
+class ValidationTest(BaseTest):
+    """Tès pou koreksyon validasyon (update_student, assign_teacher)."""
+
+    def test_update_student_bad_classroom(self):
+        from school.services import update_student
+        with self.assertRaises(LookupError):
+            update_student(self.admin, self.student.id, {"classroom_id": 9999})
+
+    def test_update_student_bad_type(self):
+        from school.services import update_student
+        with self.assertRaises(ValueError):
+            update_student(self.admin, self.student.id, {"classroom_id": "abc"})
+
+    def test_assign_unknown_teacher(self):
+        from school.services import assign_teacher_to_class
+        with self.assertRaises(LookupError):
+            assign_teacher_to_class(self.admin, 9999, self.cls.id)
+
+    def test_assign_real_teacher(self):
+        from school.services import assign_teacher_to_class
+        t = Teacher.objects.create(user=User.objects.create_user(
+            username="prof9", password="test1234!", role="professeur"))
+        c = assign_teacher_to_class(self.admin, t.id, self.cls.id)
+        self.assertEqual(c.main_teacher_id, t.id)
+
+
+class GestionApiTest(BaseTest):
+    """Tès ekran jesyon: nòt, absans, peman."""
+
+    def test_gestion_page(self):
+        self.client.force_login(self.admin)
+        r = self.client.get("/jesyon/")
+        self.assertEqual(r.status_code, 200)
+
+    def test_grade_screen(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/api/grades/save/", {
+            "student_id": self.student.id, "subject_id": self.math.id,
+            "period": "T1", "score": 85}, content_type="application/json")
+        self.assertEqual(r.json()["ok"], True)
+        self.assertTrue(self.student.grades.filter(score=85).exists())
+
+    def test_grade_invalid_score(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/api/grades/save/", {
+            "student_id": self.student.id, "subject_id": self.math.id,
+            "period": "T1", "score": 150}, content_type="application/json")
+        self.assertEqual(r.status_code, 500)
+
+    def test_attendance_screen(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/api/attendance/save/", {
+            "student_id": self.student.id, "date": "2026-12-10",
+            "kind": "absence", "justified": False}, content_type="application/json")
+        self.assertEqual(r.json()["ok"], True)
+        self.assertTrue(self.student.attendance.filter(kind="absence").exists())
+
+    def test_fee_and_payment(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/api/fees/create/", {
+            "student_id": self.student.id, "label": "Scolarité T1",
+            "amount_due": 5000}, content_type="application/json")
+        fee_id = r.json()["result"]["fee_id"]
+        r = self.client.post("/api/fees/pay/", {
+            "fee_id": fee_id, "amount": 2000}, content_type="application/json")
+        data = r.json()
+        self.assertEqual(data["ok"], True)
+        self.assertEqual(data["result"]["balance"], "3000.00")
+        # Peman ki depase balans lan dwe refize
+        r = self.client.post("/api/fees/pay/", {
+            "fee_id": fee_id, "amount": 9999}, content_type="application/json")
+        self.assertEqual(r.status_code, 500)
+
+    def test_parent_blocked_from_gestion_api(self):
+        self.client.force_login(self.parent)
+        r = self.client.post("/api/grades/save/", {}, content_type="application/json")
         self.assertEqual(r.status_code, 403)

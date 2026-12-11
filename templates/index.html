@@ -10,6 +10,7 @@
 body { margin:0; background:var(--bg); color:#222; }
 header { background:var(--blue); color:#fff; padding:14px 22px; display:flex; justify-content:space-between; align-items:center; }
 header h1 { font-size:1.15rem; margin:0; }
+header a { color:#fff; }
 #mode { font-size:.8rem; opacity:.85; }
 main { max-width:1000px; margin:20px auto; padding:0 14px; display:grid; grid-template-columns:1fr 1.4fr; gap:16px; }
 @media (max-width:800px){ main{grid-template-columns:1fr;} }
@@ -37,7 +38,8 @@ button:disabled { opacity:.5; }
 <body>
 <header>
   <h1>GAYB AI · CENTRE D'INTELLIGENCE SCOLAIRE</h1>
-  <span><span id="mode" class="badge">...</span> {{ user.username }} ({{ user.role }})</span>
+  <span><span id="mode" class="badge">...</span> {{ user.username }} ({{ user.role }})
+    <a href="/jesyon/">Jesyon lekòl la →</a></span>
 </header>
 <main>
   <section class="card">
@@ -74,7 +76,7 @@ function addMsg(cls, text, tools) {
   log.scrollTop = log.scrollHeight;
 }
 async function loadDashboard() {
-  const r = await fetch('dashboard/'); if (!r.ok) return location.href='/admin/';
+  const r = await fetch('gayb/dashboard/'); if (!r.ok) return location.href='/admin/';
   const d = await r.json();
   const s = d.stats;
   document.getElementById('stats').innerHTML =
@@ -92,10 +94,12 @@ document.getElementById('form').onsubmit = async (e) => {
   if (!msg) return;
   addMsg('user', msg); inp.value = '';
   addMsg('gayb', 'GAYB ap travay...');
-  const r = await fetch('chat/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message: msg})});
+  const r = await fetch('gayb/chat/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message: msg})});
   const data = await r.json();
   log.lastChild.remove();
   addMsg('gayb', data.reply || data.error, data.tool_results);
+  // Repons vokal: GAYB li repons lan an vwa (Web Speech API)
+  if (data.reply) speak(data.reply);
   loadDashboard();
 };
 // ---- Vwa (Web Speech API, Chrome/Edge) ----
@@ -110,10 +114,10 @@ if (SR) {
 } else { mic.disabled = true; mic.title = 'Vwa pa disponib (sèvi ak Chrome/Edge).'; }
 function speak(text) {
   if (!window.speechSynthesis) return;
+  speechSynthesis.cancel(); // pèmèt entèripsyon
   const u = new SpeechSynthesisUtterance(text); u.lang = 'fr-FR';
   speechSynthesis.speak(u);
 }
-const _origAdd = addMsg;
 loadDashboard();
 </script>
 </body>
