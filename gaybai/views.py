@@ -1,6 +1,6 @@
 import json
 
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.http import require_POST
 
 from school import services as svc
@@ -74,3 +74,40 @@ def audit(request):
     logs = list(agent.user_audit_trail(request.user).values(
         "user__username", "action", "status", "detail", "created_at"))
     return JsonResponse({"logs": logs})
+
+@require_POST
+def speak(request):
+    """TTS ElevenLabs: POST JSON {text: "..."} -> audio/mpeg.
+    Si kle a pa konfigire oswa API a echwe, front a retounen sou
+    Web Speech API navigatè a (mod lokal vwa)."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Konekte davè."}, status=403)
+    data, err = _json_body(request)
+    if err:
+        return err
+    from django.conf import settings as dj_settings
+    text = (data.get("text") or "").strip()
+    if not text:
+        return JsonResponse({"error": "Tèks vid."}, status=400)
+    api_key = dj_settings.ELEVENLABS_API_KEY
+    voice_id = dj_settings.ELEVENLABS_VOICE_ID
+    if not api_key or not voice_id:
+        return JsonResponse({"error": "ElevenLabs pa konfigire."}, status=503)
+    text = text[:2500]  # limit sekirite
+    try:
+        import requests
+        r = requests.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+            headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+            json={
+                "text": text,
+                "model_id": dj_settings.ELEVENLABS_MODEL,
+                "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
+            },
+            timeout=30,
+        )
+        if r.status_code != 200:
+            return JsonResponse({"error": f"ElevenLabs: HTTP {r.status_code}"}, status=502)
+        return HttpResponse(r.content, content_type="audio/mpeg")
+    except requests.RequestException:
+        return JsonResponse({"error": "Koneksyon ElevenLabs echwe."}, status=502)
