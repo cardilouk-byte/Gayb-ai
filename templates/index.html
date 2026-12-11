@@ -25,8 +25,9 @@ main { max-width:1000px; margin:20px auto; padding:0 14px; display:grid; grid-te
 .msg.user { background:var(--blue); color:#fff; margin-left:auto; }
 .msg.gayb { background:#e8f0e8; }
 .msg .tools { font-size:.75rem; color:#666; margin-top:6px; }
-#form { display:flex; gap:8px; padding-top:8px; }
+#form { display:flex; gap:8px; padding-top:8px; align-items:center; }
 #input { flex:1; padding:10px; border:1px solid #ccc; border-radius:8px; }
+#lang { padding:8px; border:1px solid #ccc; border-radius:8px; }
 button { padding:10px 16px; border:0; border-radius:8px; background:var(--blue); color:#fff; cursor:pointer; }
 button:disabled { opacity:.5; }
 #mic.recording { background:var(--red); }
@@ -54,14 +55,21 @@ button:disabled { opacity:.5; }
     <h2>Chat ak GAYB AI</h2>
     <div id="log"></div>
     <form id="form">
+      {% csrf_token %}
       <input id="input" placeholder="Ekri kòmand ou... ex: Konbyen elèv lekòl la genyen?" autocomplete="off">
-      <button id="mic" type="button" title="Pale (kreyòl oswa franse)">🎤</button>
+      <select id="lang" title="Lang vwa: rekonesans + repons menm lang">
+        <option value="fr-FR">🇫🇷 Franse/Kreyòl (fr-FR)</option>
+        <option value="en-US">🇺🇸 Anglè (en-US)</option>
+      </select>
+      <button id="mic" type="button" title="Pale (lang chwazi a)">🎤</button>
       <button id="send">Voye</button>
     </form>
   </section>
 </main>
 <script>
 const log = document.getElementById('log');
+// Token CSRF Django: navigatè a dwe voye l nan chak POST (sekirite API)
+const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
 function addMsg(cls, text, tools) {
   const d = document.createElement('div');
   d.className = 'msg ' + cls;
@@ -76,7 +84,7 @@ function addMsg(cls, text, tools) {
   log.scrollTop = log.scrollHeight;
 }
 async function loadDashboard() {
-  const r = await fetch('gayb/dashboard/'); if (!r.ok) return location.href='/admin/';
+  const r = await fetch('/gayb/dashboard/'); if (!r.ok) return location.href='/admin/';
   const d = await r.json();
   const s = d.stats;
   document.getElementById('stats').innerHTML =
@@ -94,19 +102,26 @@ document.getElementById('form').onsubmit = async (e) => {
   if (!msg) return;
   addMsg('user', msg); inp.value = '';
   addMsg('gayb', 'GAYB ap travay...');
-  const r = await fetch('gayb/chat/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message: msg})});
+  const r = await fetch('/gayb/chat/', {method:'POST',
+    headers:{'Content-Type':'application/json', 'X-CSRFToken': CSRF},
+    body: JSON.stringify({message: msg})});
   const data = await r.json();
   log.lastChild.remove();
   addMsg('gayb', data.reply || data.error, data.tool_results);
-  // Repons vokal: GAYB li repons lan an vwa (Web Speech API)
+  // Repons vokal: GAYB li repons lan an vwa, nan menm lang rekonesans lan
   if (data.reply) speak(data.reply);
   loadDashboard();
 };
 // ---- Vwa (Web Speech API, Chrome/Edge) ----
+// Lang rekonesans ak lang repons yo ALIYEN: seleksyon an kontwole toude.
 const mic = document.getElementById('mic');
+const langSel = document.getElementById('lang');
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SR) {
-  const rec = new SR(); rec.lang = 'fr-HT'; rec.interimResults = false;
+  const rec = new SR();
+  rec.interimResults = false;
+  rec.lang = langSel.value;
+  langSel.onchange = () => { rec.lang = langSel.value; };
   mic.onclick = () => { mic.classList.add('recording'); rec.start(); };
   rec.onresult = (e) => { document.getElementById('input').value = e.results[0][0].transcript; };
   rec.onend = () => mic.classList.remove('recording');
@@ -115,7 +130,8 @@ if (SR) {
 function speak(text) {
   if (!window.speechSynthesis) return;
   speechSynthesis.cancel(); // pèmèt entèripsyon
-  const u = new SpeechSynthesisUtterance(text); u.lang = 'fr-FR';
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = langSel.value; // menm lang rekonesans lan
   speechSynthesis.speak(u);
 }
 loadDashboard();

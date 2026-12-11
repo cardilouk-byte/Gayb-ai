@@ -1,5 +1,4 @@
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from school import services as svc
@@ -32,10 +31,9 @@ def dashboard_data(request):
     })
 
 
-@csrf_exempt
 @require_POST
 def chat(request):
-    """API chat GAYB AI: POST JSON {message: "..."}."""
+    """API chat GAYB AI: POST JSON {message: "..."} — CSRF pwoteje."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Konekte davè."}, status=403)
     import json

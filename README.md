@@ -10,9 +10,14 @@ ki gen aksè kontwole sou done lekòl la.
 - **Konfidansyalite done timoun**: zouti `search_students`, `student_average`,
   `class_performance`, `repeated_absences` mande wòl **professeur+**.
   Paran ak elèv pa ka chèche done lòt timoun via GAYB AI.
+- **API elèv pwoteje**: `/api/students/` tou refize paran/elèv (menm règ
+  zouti yo). Tout done timoun pwoteje sou toude nivo: chat IA + API.
 - **Konfimasyon iman**: tout zouti ki chanje done (kreye elèv/pwofesè/klas,
   modifye fich, afekte pwofesè) pa egzekite jiskaske itilizatè a reponn "wi".
   GAYB AI mande konfimasyon, epi anile l si ou reponn lòt bagay.
+  Chak konfimasyon anrejistre nan jounal odit la.
+- **CSRF pwoteje**: pa gen `csrf_exempt` nan okenn API. Tout POST (chat,
+  nòt, absans, peman) mande token CSRF Django (`X-CSRFToken`).
 - **Pwodiksyon**: aplikasyon an refize demare ak `DEBUG=False` san yon
   `SECRET_KEY` vrè nan `.env`.
 - Aksyon sensitif (efase, kloti ane, restorè backup) pa ekspoze kòm zouti:
@@ -28,7 +33,7 @@ pip install -r requirements.txt
 copy .env.example .env    # epi ouvri .env pou mete SECRET_KEY ak MISTRAL_API_KEY
 python manage.py migrate
 python manage.py createsuperuser
-python manage.py test     # 30+ tès dwe pase
+python manage.py test     # 35 tès dwe pase
 python manage.py runserver
 ```
 
@@ -98,9 +103,10 @@ Pwen sekirite:
 python manage.py test
 ```
 
-Tès yo kouvri: koneksyon pou tout wòl, konfidansyalite (paran bloke),
-konfimasyon iman (tann + konfime + anile), matricule otomatik, statistik,
-mwayèn, finans, pèmisyon, odit, ajan ak modèl moke, mòd lokal, validasyon.
+Tès yo kouvri: koneksyon pou tout wòl, konfidansyalite (paran bloke sou
+chat AK API), konfimasyon iman (tann + konfime + anile + odit konfimasyon),
+matricule otomatik, statistik, mwayèn, finans, pèmisyon, odit, ajan ak
+modèl moke, mòd lokal, validasyon, pwoteksyon CSRF.
 
 ## Pwochain etap (pa implemente ankò - pa manti)
 
@@ -108,4 +114,5 @@ mwayèn, finans, pèmisyon, odit, ajan ak modèl moke, mòd lokal, validasyon.
 - **PostgreSQL**: bazdone a se SQLite; li pa adapte pou plizyè itilizatè
   an menm tan nan yon lekòl reyèl.
 - **Sovgad otomatik**: fèt manyèl ak `dumpdata`/`loaddata` kounye a.
-- Emplois du temps (AI Scheduler) ak site vitrine: pa gen modil ankò.
+- Emplois du temps (AI Scheduler), analiz fichye (PDF/Word/Excel),
+  ak site vitrine: pa gen modil ankò.

@@ -15,9 +15,7 @@ reponn ak rechèch dirèk nan bazdone a pou kesyon senp yo.
 
 import json
 
-from django.conf import settings
-
-from . import llm, tools
+from . import audit, llm, tools
 from .models import AuditLog, Conversation, PendingAction
 
 SYSTEM_PROMPT = """Ou se GAYB AI, asistan entèlijant aplikasyon SmartSchool

@@ -294,3 +294,43 @@ class GestionApiTest(BaseTest):
         self.client.force_login(self.parent)
         r = self.client.post("/api/grades/save/", {}, content_type="application/json")
         self.assertEqual(r.status_code, 403)
+
+
+class SecurityFixTest(BaseTest):
+    """Korèksyon sekirite Pakèt 5: bug odit konfimasyon + pwoteksyon API elèv."""
+
+    def test_confirmed_action_writes_audit(self):
+        """Konfimasyon an pa dwe tonbe: audit la dwe enpòte nan agent.py."""
+        from gaybai import agent, tools
+        # modil audit la dwe enpòte nan agent
+        self.assertTrue(hasattr(agent, "audit"))
+        from gaybai.models import AuditLog
+        args = {"first_name": "Ti", "last_name": "Moun", "gender": "F"}
+        r1 = tools.execute_tool(self.admin, "create_student", args)
+        self.assertTrue(r1["needs_confirmation"])
+        r2 = tools.execute_tool(self.admin, "create_student", args, confirmed=True)
+        self.assertTrue(r2["ok"])
+        self.assertTrue(AuditLog.objects.filter(action="create_student", status="ok").exists())
+
+    def test_parent_blocked_from_students_api(self):
+        """API /api/students/ se done timoun: paran pa gen dwa wè l."""
+        self.client.force_login(self.parent)
+        r = self.client.get("/api/students/")
+        self.assertEqual(r.status_code, 403)
+
+    def test_teacher_can_use_students_api(self):
+        prof = User.objects.create_user(username="profapi", password="test1234!", role="professeur")
+        self.client.force_login(prof)
+        r = self.client.get("/api/students/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["students"][0]["matricule"], self.student.matricule)
+
+    def test_csrf_not_exempt(self):
+        """Pa gen csrf_exempt kounye a: tout POST API pwoteje."""
+        import inspect
+        from gaybai import views as gviews
+        from school import views as sviews
+        for v in (gviews.chat, sviews.api_save_grade, sviews.api_save_attendance,
+                  sviews.api_create_fee, sviews.api_record_payment):
+            src = inspect.getsource(v)
+            self.assertNotIn("csrf_exempt", src)
