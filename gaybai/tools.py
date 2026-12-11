@@ -9,12 +9,15 @@ professeur. Paran ak elèv pa ka chèche done lòt timoun.
 
 Konfimasyon iman: zouti ki chanje done (CONFIRMATION_TOOLS) pa egzekite
 jiskaske itilizatè a konfime. Gade agent.py pou sik konfimasyon an.
+
+V5: nouvo zouti jesyon konplè (matyè, nòt, absans, frè, peman, biletèn,
+elèv nan difikilte, lis pwofesè/klas/matyè) + zouti memwa.
 """
 
 from school import services as svc
 from school.models import Classroom
 
-from . import audit
+from . import audit, memory
 
 TOOLS = [
     {
@@ -89,6 +92,27 @@ TOOLS = [
         "run": lambda user, args: svc.create_teacher(user, args["username"], args["first_name"], args["last_name"], args.get("specialty", "")),
     },
     {
+        "name": "list_teachers",
+        "description": "Lis pwofesè yo ak klas prensipal yo (wòl pwofesè+). Pa chanje anyen.",
+        "parameters": {"type": "object", "properties": {}},
+        "min_role": "professeur",
+        "run": lambda user, args: svc.list_teachers(user),
+    },
+    {
+        "name": "list_classrooms",
+        "description": "Lis klas ane aktyèl la ak pwofesè prensipal yo. Pa chanje anyen.",
+        "parameters": {"type": "object", "properties": {}},
+        "min_role": "any",
+        "run": lambda user, args: svc.list_classrooms(user),
+    },
+    {
+        "name": "list_subjects",
+        "description": "Lis matyè yo ak koyefisyan yo. Pa chanje anyen.",
+        "parameters": {"type": "object", "properties": {}},
+        "min_role": "any",
+        "run": lambda user, args: svc.list_subjects(user),
+    },
+    {
         "name": "create_classroom",
         "description": "Kreye yon klas. Bezwen name (ex: '6e A') ak level. Mande konfimasyon.",
         "parameters": {
@@ -102,6 +126,21 @@ TOOLS = [
         },
         "min_role": "admin",
         "run": lambda user, args: {"created": True, "classe": svc.create_classroom(user, args["name"], args["level"], args.get("year_name")).name},
+    },
+    {
+        "name": "create_subject",
+        "description": "Kreye yon matyè (name, code inik, koyefisyan 1-10). Mande konfimasyon.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "code": {"type": "string"},
+                "coefficient": {"type": "integer", "description": "1-10 (defo 1)"},
+            },
+            "required": ["name", "code"],
+        },
+        "min_role": "secretaire",
+        "run": lambda user, args: {"created": True, "matiere": svc.create_subject(user, args["name"], args["code"], args.get("coefficient", 1)).name},
     },
     {
         "name": "assign_teacher_to_class",
@@ -128,6 +167,66 @@ TOOLS = [
         ),
     },
     {
+        "name": "save_grade",
+        "description": "Antre oswa koriye nòt yon elèv nan yon matyè (0-100). Mande konfimasyon.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "subject_id": {"type": "integer"},
+                "period": {"type": "string", "enum": ["T1", "T2", "T3"]},
+                "score": {"type": "number", "description": "Nòt ant 0 ak 100"},
+            },
+            "required": ["student_id", "subject_id", "period", "score"],
+        },
+        "min_role": "professeur",
+        "run": lambda user, args: svc.save_grade(user, args["student_id"], args["subject_id"], args["period"], args["score"]),
+    },
+    {
+        "name": "save_attendance",
+        "description": "Make yon absans oswa yon reta pou yon elèv. Mande konfimasyon.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "date": {"type": "string", "description": "AAAA-MM-JJ"},
+                "kind": {"type": "string", "enum": ["absence", "retard"]},
+                "justified": {"type": "boolean"},
+                "note": {"type": "string"},
+            },
+            "required": ["student_id", "date", "kind"],
+        },
+        "min_role": "professeur",
+        "run": lambda user, args: svc.save_attendance(user, args["student_id"], args["date"], args["kind"], args.get("justified", False), args.get("note", "")),
+    },
+    {
+        "name": "student_bulletin",
+        "description": "Biletèn yon elèv: nòt pa matyè + mwayèn jeneral (pwofesè+). Pa chanje anyen.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "period": {"type": "string", "enum": ["T1", "T2", "T3"]},
+            },
+            "required": ["student_id"],
+        },
+        "min_role": "professeur",
+        "run": lambda user, args: svc.student_bulletin(user, args["student_id"], args.get("period")),
+    },
+    {
+        "name": "struggling_students",
+        "description": "Elèv ki gen mwayèn jeneral anba yon limit (defo 50/100; pwofesè+). Pa chanje anyen.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "threshold": {"type": "number", "description": "Limit mwayèn (defo 50)"},
+                "period": {"type": "string", "enum": ["T1", "T2", "T3"]},
+            },
+        },
+        "min_role": "professeur",
+        "run": lambda user, args: svc.struggling_students(user, args.get("threshold", 50), args.get("period")),
+    },
+    {
         "name": "class_performance",
         "description": "Analiz pèfòmans yon klas: mwayèn jeneral ak kantite nòt (done timoun: pwofesè+).",
         "parameters": {
@@ -151,6 +250,36 @@ TOOLS = [
         "run": lambda user, args: list(svc.repeated_absences(args.get("min_count", 3))),
     },
     {
+        "name": "create_fee",
+        "description": "Kreye yon frè lekòl pou yon elèv (Admin/Directeur). Mande konfimasyon.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "label": {"type": "string"},
+                "amount_due": {"type": "number", "description": "HTG"},
+                "due_date": {"type": "string", "description": "AAAA-MM-JJ (opsyonèl)"},
+            },
+            "required": ["student_id", "label", "amount_due"],
+        },
+        "min_role": "directeur",
+        "run": lambda user, args: {"created": True, "fee_id": svc.create_fee(user, args["student_id"], args["label"], args["amount_due"], args.get("due_date")).id},
+    },
+    {
+        "name": "record_payment",
+        "description": "Anrejistre yon peman sou yon frè lekòl (Admin/Directeur). Mande konfimasyon.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "fee_id": {"type": "integer"},
+                "amount": {"type": "number", "description": "HTG, pa depase balans lan"},
+            },
+            "required": ["fee_id", "amount"],
+        },
+        "min_role": "directeur",
+        "run": lambda user, args: svc.record_payment(user, args["fee_id"], args["amount"]),
+    },
+    {
         "name": "finance_summary",
         "description": "Bilan finansye: total dwe, total peye, lajan ki rete.",
         "parameters": {"type": "object", "properties": {}},
@@ -167,6 +296,27 @@ TOOLS = [
             for f in svc.students_with_debt()[:20]
         ],
     },
+    {
+        "name": "remember_fact",
+        "description": "Sonje yon enfòmasyon itilizatè a bay (memwa alontèm). Itilize lè itilizatè a di 'sonje' oswa 'remember'. Mande konfimasyon.",
+        "parameters": {
+            "type": "object",
+            "properties": {"content": {"type": "string", "description": "Fè a pou sonje"}},
+            "required": ["content"],
+        },
+        "min_role": "any",
+        "run": lambda user, args: memory.learn(user, args["content"], kind="explicit"),
+    },
+    {
+        "name": "recall_facts",
+        "description": "Retwouve memwa GAYB AI ki gen rapò ak yon tèm. Pa chanje anyen.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "Tèm pou chèche nan memwa a"}},
+        },
+        "min_role": "any",
+        "run": lambda user, args: {"memories": memory.recall(user, args.get("query", ""), limit=8)},
+    },
 ]
 
 # Ran wòl pou konpare pèmisyon
@@ -175,7 +325,9 @@ ROLE_RANK = {"any": 0, "eleve": 0, "parent": 0, "professeur": 1, "secretaire": 2
 
 # Aksyon ki mande konfimasyon iman anvan egzekisyon (règ #3 nan README a)
 CONFIRMATION_TOOLS = {"create_student", "update_student", "create_teacher",
-                      "create_classroom", "assign_teacher_to_class"}
+                      "create_classroom", "create_subject", "assign_teacher_to_class",
+                      "save_grade", "save_attendance", "create_fee", "record_payment",
+                      "remember_fact"}
 
 
 def tools_schema():
@@ -204,13 +356,13 @@ def execute_tool(user, name, arguments, confirmed=False):
     tool = next((t for t in TOOLS if t["name"] == name), None)
     if not tool:
         return {"ok": False, "error": f"Zouti '{name}' pa egziste."}
-    user_rank = ROLE_RANK.get(user.role, 0)
+    user_rank = ROLE_RANK.get(getattr(user, "role", ""), 0)
     required = ROLE_RANK[tool["min_role"]]
     if tool["min_role"] != "any" and user_rank < required:
         audit.log(user, name, str(arguments)[:500], status="refused",
                   detail="Pèmisyon ensifizan")
         return {"ok": False,
-                "error": f"Ou ({user.role}) pa gen otorizasyon pou aksyon '{name}'. "
+                "error": f"Ou ({getattr(user, 'role', '?')}) pa gen otorizasyon pou aksyon '{name}'. "
                          f"Li mande wòl: {tool['min_role']}."}
     # Konfimasyon iman: pa egzekite jiskaske itilizatè a di wi.
     if name in CONFIRMATION_TOOLS and not confirmed:
