@@ -5,28 +5,31 @@ Sik la:
    li reponn "wi / konfime / ok", n egzekite aksyon an kounye a.
    Chak itilizatè gen SÈLMAN yon aksyon ki tann nan yon moman done:
    lè nouvo aksyon mande konfimasyon, ansyen an anile otomatikman.
-2. Sinon n voye demann an bay modèl IA a ak lis zouti yo.
+2. Sinon n voye demann an bay modèl IA a ak lis zouti yo + memwa ki gen rapò.
 3. Si modèl la mande yon zouti ki chanje done, tools.execute_tool pa
    egzekite l jiskaske gen konfimasyon; n anrejistre yon PendingAction
    epi GAYB AI mande itilizatè a konfime.
-4. Tout bagay anrejistre nan Conversation + AuditLog.
+4. Apre egzekisyon yon aksyon ki konfime, GAYB VERIFYE rezilta a nan
+   bazdone a (verifikasyon reyèl, pa asipsyon) anvan li di "siksè".
+5. Tout bagay anrejistre nan Conversation + AuditLog + GaybMemory.
 
 Validasyon JSON: yon repons modèl ki gen JSON valab men ki pa gen bon
-estrikti (pa gen "reply" ni "tool", zouti ki pa egziste, paramèt ki manke
-oswa ki pa bon tip) pa fè sistèm nan tonbe. N voye yon mesaj erè
-estriktire bay modèl la pou li reeseye (maksimum 5 etap).
+estrikti pa fè sistèm nan tonbe. N voye yon mesaj erè estriktire bay
+modèl la pou li reeseye (maksimum 5 etap).
 
-Si modèl IA pa disponib (pa gen entènèt, pa gen kle), GAYB AI mòd lokal
-reponn ak rechèch dirèk nan bazdone a pou kesyon senp yo.
+Si modèl IA pa disponib, GAYB AI mòd lokal reponn ak rechèch dirèk nan
+bazdone a pou kesyon senp yo.
 """
 
 import json
 
-from . import audit, llm, tools
-from .models import AuditLog, Conversation, PendingAction
+from school.models import Attendance, Classroom, Grade, SchoolFee, Student, Subject, Teacher, User
+
+from . import audit, llm, memory, tools
+from .models import AuditLog, Conversation, GaybMemory, PendingAction
 
 SYSTEM_PROMPT = """Ou se GAYB AI, asistan entèlijant aplikasyon SmartSchool
-(École Sainte-Marie, Ayiti). Ou pale kreyòl ayisyen ak franse.
+(École Sainte-Marie, Ayiti). Ou pale kreyòl ayisyen ak franse, ou konprann anglè.
 
 Règ ou:
 - Ou sèlman itilize zouti (tools) ki bay la pou aksè done. Pa janm envante chif.
@@ -34,6 +37,8 @@ Règ ou:
   ap mande itilizatè a konfime anvan egzekisyon. Pa eseye kontounen sa.
 - Si yon zouti refize aksyon la pou rezon pèmisyon, di itilizatè a vrè,
   e pa eseye kontounen règ la.
+- Si demann lan pa klè (ex: ou pa konnen non elèv la oswa klas la), POSE YON
+  KESYON pou jwenn enfòmasyon ki manke, pa sipoze vale.
 - Si ou pa gen zouti pou yon demann, di l sanserèman.
 - Repons ou dwe kout, klè, ak chif ki soti nan rezilta zouti yo.
 """
@@ -92,8 +97,15 @@ def _try_confirm_pending(user, message):
         audit.log(user, f"confirm_{pending.tool}", pending.arguments[:500],
                   status="confirmed" if result.get("ok") else "failed",
                   detail=str(result)[:300])
-        reply = ("✅ Konfime. Mwen egzekite: " + pending.tool + ". Rezilta: "
-                 + json.dumps(result.get("result", result.get("error")), default=str, ensure_ascii=False))
+        if result.get("ok"):
+            verification = _verify_action(user, pending.tool, args, result)
+            _learn_action(user, pending.tool, args, verification)
+            reply = ("✅ Konfime. Mwen egzekite: " + pending.tool + ". "
+                     + verification + " Rezilta: "
+                     + json.dumps(result.get("result"), default=str, ensure_ascii=False))
+        else:
+            reply = ("❌ Egzekisyon pa siksè pou " + pending.tool + ": "
+                     + str(result.get("error")))
         return {"reply": reply,
                 "tool_results": [{"tool": pending.tool, "arguments": args,
                                   "result": result}],
@@ -101,6 +113,64 @@ def _try_confirm_pending(user, message):
     # Lòt demann: n anile aksyon ki tann nan pou sekirite.
     PendingAction.objects.filter(id=pending.id).delete()
     return None
+
+
+def _verify_action(user, tool, args, result):
+    """Verifikasyon REYÈL nan bazdone a apre yon aksyon ki konfime.
+
+    Retounen yon chenn ki di sa ki verifye, oswa yon alèt si nou pa jwenn l.
+    GAYB pa janm di "siksè" san sa a lè zouti a chanje done.
+    """
+    r = result.get("result") or {}
+    try:
+        if tool == "create_student":
+            exists = Student.objects.filter(matricule=r.get("matricule", "")).exists()
+            return "✔ Verifye nan bazdone a: elèv " + str(r.get("matricule")) + (" egziste." if exists else " PA JWENN!")
+        if tool == "create_classroom":
+            exists = Classroom.objects.filter(name=str(r.get("classe", ""))).exists()
+            return "✔ Verifye nan bazdone a: klas " + str(r.get("classe")) + (" egziste." if exists else " PA JWENN!")
+        if tool == "create_subject":
+            exists = Subject.objects.filter(name=str(r.get("matiere", ""))).exists()
+            return "✔ Verifye nan bazdone a: matyè " + str(r.get("matiere")) + (" egziste." if exists else " PA JWENN!")
+        if tool == "create_teacher":
+            exists = Teacher.objects.filter(user__username=str(r.get("username", ""))).exists()
+            return "✔ Verifye nan bazdone a: kont pwofesè " + str(r.get("username")) + (" egziste." if exists else " PA JWENN!")
+        if tool == "assign_teacher_to_class":
+            c = Classroom.objects.filter(name=str(r.get("classe", ""))).first()
+            ok = bool(c and c.main_teacher_id)
+            return "✔ Verifye nan bazdone a: pwofesè prensipal " + ("afekte nan " + c.name + "." if ok else " PA JWENN!")
+        if tool == "save_grade":
+            exists = Grade.objects.filter(id=r.get("grade_id")).exists()
+            return "✔ Verifye nan bazdone a: nòt #" + str(r.get("grade_id")) + (" anrejistre." if exists else " PA JWENN!")
+        if tool == "save_attendance":
+            exists = Attendance.objects.filter(id=r.get("attendance_id")).exists()
+            return "✔ Verifye nan bazdone a: absans #" + str(r.get("attendance_id")) + (" anrejistre." if exists else " PA JWENN!")
+        if tool == "create_fee":
+            exists = SchoolFee.objects.filter(id=r.get("fee_id")).exists()
+            return "✔ Verifye nan bazdone a: frè #" + str(r.get("fee_id")) + (" kreye." if exists else " PA JWENN!")
+        if tool == "record_payment":
+            f = SchoolFee.objects.filter(id=r.get("fee_id")).first()
+            ok = bool(f and r.get("paid") and str(f.amount_paid) == str(r.get("paid")))
+            return "✔ Verifye nan bazdone a: peman " + ("anrejistre (balans " + str(f.balance) + " HTG)." if ok else " PA KONFIME!")
+        if tool == "update_student":
+            s = Student.objects.filter(matricule=r.get("matricule", "")).first()
+            return "✔ Verifye nan bazdone a: fich " + str(r.get("matricule")) + (" mete ajou." if s else " PA JWENN!")
+        if tool == "remember_fact":
+            mem = GaybMemory.objects.filter(user=user, content=str(r.get("content", ""))).exists()
+            return "✔ Memwa anrejistre." if mem else "⚠ Memwa pa jwenn."
+    except Exception as exc:  # verifikasyon pa dwe tonbe repons lan
+        return "⚠ Verifikasyon pa ka fèt: " + str(exc)[:120]
+    return ""
+
+
+def _learn_action(user, tool, args, verification):
+    """Memwa: GAYB sonje aksyon konplè yo pou konvèsasyon k ap vini."""
+    try:
+        summary = "Aksyon " + tool + " egzekite pa " + str(getattr(user, "username", "")) + ": "
+        summary += json.dumps(args, default=str, ensure_ascii=False)[:200]
+        memory.learn(user, summary, kind="action")
+    except Exception:
+        pass
 
 
 def handle_message(user, message):
@@ -116,6 +186,11 @@ def handle_message(user, message):
         return confirmed
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}] + _history(user)
+
+    # GAYB Memory: pote memwa ki gen rapò ak demann lan nan kontèks la.
+    mems = memory.recall(user, message, limit=5)
+    if mems:
+        messages[0]["content"] += "\n\nMEMWA OU SOU ITILIZATÈ SA A:\n" + "\n".join("- " + m for m in mems)
 
     try:
         reply, tool_results = _run_llm_with_tools(user, messages)
