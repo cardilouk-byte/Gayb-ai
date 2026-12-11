@@ -120,3 +120,40 @@ POST API, jesyon JSON pa valab.
 - **Sovgad otomatik**: fèt manyèl ak `dumpdata`/`loaddata` kounye a.
 - Emplois du temps (AI Scheduler), analiz fichye (PDF/Word/Excel), vizyon,
   rechèch entènèt, automatisation: pa gen modil ankò.
+
+
+---
+
+## GAYB AI V5 — Sa ki nouvo
+
+### GAYB Brain (ajan entèlijan)
+- Verifikasyon reyèl nan bazdone a apre chak aksyon ki konfime (pa janm di "siksè" san verifye).
+- Modèl la ka POZE KESYON lè demann lan pa klè.
+- Validasyon estrikti JSON ak reeseye otomatik (5 etap maks).
+
+### GAYB Tools (22 zouti)
+- Nouvo: matyè (create_subject, list_subjects), nòt (save_grade), absans (save_attendance),
+  biletèn (student_bulletin), elèv nan difikilte (struggling_students), frè (create_fee),
+  peman (record_payment), lis pwofesè/klas, memwa (remember_fact, recall_facts).
+- Chak zouti: schema paramèt, pèmisyon minim, odit, jesyon erè, tès.
+
+### GAYB Memory (memwa alontèm)
+- `remember_fact` / "sonje sa": GAYB sonje enfòmasyon ou bay l.
+- Memwa ki gen rapò ak demann lan antre otomatikman nan kontèks konvèsasyon an.
+- `forget` / `clear` pou efase. Chak itilizatè gen memwa pa l (izole).
+
+### Sekirite ak kòd HTTP
+- Operasyon finansye/akademik anba transaction.atomic (+ select_for_update sou peman).
+- Erè API: 400 (done invalide), 403 (pèmisyon), 404 (pa jwenn) — pa gen 500 sou demann move.
+
+### Kòman pote migrasyon V5 sou pye
+```
+python manage.py migrate    # migrasyon 0002_gaybmemory
+python manage.py test       # tout tès yo
+```
+
+### Sa ki rete (pa fèt ankò)
+- Vwa Kreyòl natif natal (Web Speech API sèlman kounye a).
+- Analiz PDF/Word/Excel (GAYB Vision).
+- Rechèch entènèt (GAYB Web).
+- PostgreSQL (toujou SQLite; DATABASES la pare pou chanje).
