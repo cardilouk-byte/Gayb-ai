@@ -36,7 +36,7 @@ pip install -r requirements.txt
 copy .env.example .env    # epi ouvri .env pou mete SECRET_KEY ak MISTRAL_API_KEY
 python manage.py migrate
 python manage.py createsuperuser
-python manage.py test     # 40 tès dwe pase
+python manage.py test     # 69 tès dwe pase
 python manage.py runserver
 ```
 
@@ -67,11 +67,11 @@ rechèch elèv ak lòt fonksyon bazdone kontinye mache (san konvèsasyon avanse)
 ## Ki jan GAYB AI mache (achitekti)
 
 ```
-Admin ekri/pale  →  index.html (Web Speech API pou vwa, repons an vwa)
+Admin ekri/pale  →  index.html (rekonesans vokal + vwa ElevenLabs, fallback Web Speech)
                  →  POST /gayb/chat/
                  →  gaybai/agent.py (sèvo + bouk planifikasyon + konfimasyon)
                  →  gaybai/llm.py   (Mistral API → Ollama → mòd lokal)
-                 →  gaybai/tools.py (12 zouti kontwole + pèmisyon)
+                 →  gaybai/tools.py (24 zouti kontwole + pèmisyon)
                  →  school/services.py (validasyon + done reyèl)
                  →  AuditLog (tout aksyon anrejistre)
 ```
@@ -99,6 +99,17 @@ Pwen sekirite:
 | create_teacher | admin | Kreye kont pwofesè + konfimasyon |
 | create_classroom | admin | Kreye klas + konfimasyon |
 | assign_teacher_to_class | admin | Plase pwofesè nan klas + konfimasyon |
+| list_teachers | professeur | Lis pwofesè yo |
+| list_classrooms | nenpòt | Lis klas yo |
+| list_subjects | nenpòt | Lis matyè yo |
+| create_classroom | admin | Kreye klas + konfimasyon |
+| create_subject | admin | Kreye matyè + konfimasyon |
+| student_bulletin | professeur | Biletèn yon elèv |
+| struggling_students | professeur | Elèv ki an difikilte |
+| remember_fact | nenpòt | Sonje yon enfòmasyon ou bay l (izole pa itilizatè) |
+| recall_facts | nenpòt | Retounen memwa ou |
+
+Total: **24 zouti**. Chak zouti gen yon wòl minimòm + odit + konfimasyon lè li chanje done.
 
 ## Tès
 
@@ -157,3 +168,51 @@ python manage.py test       # tout tès yo
 - Analiz PDF/Word/Excel (GAYB Vision).
 - Rechèch entènèt (GAYB Web).
 - PostgreSQL (toujou SQLite; DATABASES la pare pou chanje).
+
+---
+
+## GAYB AI V6 — Koreksyon final (Pakè 8)
+
+- **Pa gen fo siksè**: si verifikasyon bazdone a retounen "PA JWENN / PA
+  KONFIME", GAYB di "⚠ PA KA VERIFYE" — li pa janm klere "✅" sou yon fo siksè.
+- **Verifikasyon pwofesè**: apre assign_teacher_to_class, GAYB verifye se
+  vrèman pwofesè ki te mande a ki sou klas la, pa sèlman "gen yon pwofesè".
+- **Done pèsonèl pwoteje**: memwa a pa anrejistre non, telefòn, adrès, matricule,
+  dat nesans, ni enfòmasyon paran elèv yo otomatikman.
+- **Vwa ElevenLabs + fallback vrè**: repons lan li ak ElevenLabs
+  (eleven_multilingual_v2); si kle pa genyen oswa API echwe, vwa navigatè a
+  (Web Speech API) pran relè otomatikman.
+- **Kreyòl ayisyen**: opsyon 🇭🇹 nan seleksyon lang la. Navigatè yo pa gen
+  rekonesans vokal Kreyòl gratis, donk rekonesans la sèvi ak fr-FR (pi pre a);
+  tèks la, repons lan ak vwa ElevenLabs la rete Kreyòl.
+- **24 zouti verifye youn pa youn** ak pèmisyon: statistik/list (nenpòt),
+  done elèv ak analiz (professeur+), enskripsyon (secretaire+), finans
+  (directeur+), estrikti lekòl la (admin). Memwa chak itilizatè izole.
+
+### Vwa ElevenLabs (konfigirasyon)
+
+```
+ELEVENLABS_API_KEY=sk_...      # https://elevenlabs.io/app/settings/api-keys
+ELEVENLABS_VOICE_ID=...        # https://elevenlabs.io/app/voices (vwa franse/kreyòl)
+ELEVENLABS_MODEL=eleven_multilingual_v2
+```
+
+### PostgreSQL (opsyonèl)
+
+Defo a rete SQLite. Nan .env:
+
+```
+DB_ENGINE=django.db.backends.postgresql
+DB_NAME=gaybai
+DB_USER=gaybai
+DB_PASSWORD=...
+DB_HOST=127.0.0.1
+DB_PORT=5432
+```
+
+### Sa ki rete (pa manti)
+
+- Rekonesans vokal Kreyòl natif natal: pa gen STT Kreyòl gratis nan navigatè
+  kounye a (sèvi ak fr-FR kòm pi pre a).
+- Analiz PDF/Word/Excel (GAYB Vision) ak rechèch entènèt (GAYB Web): pa fèt.
+- Defo bazdone a: SQLite (PostgreSQL ap aktive sèlman ak DB_ENGINE nan .env).
