@@ -23,15 +23,24 @@ def dashboard_data(request):
     """Dashboard entèlijan: statistik + analiz GAYB AI."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Konekte davè."}, status=403)
+    role = getattr(request.user, "role", "")
+    # V8 - Pèmisyon pa wòl (is_authenticated pa sifi):
+    # - statistik agregat (san done pèsonèl): tout wòl;
+    # - done finansye (det): superadmin/admin/directeur sèlman;
+    # - avètisman absans repete: ekip pedagojik la sèlman (pa paran/elèv);
+    # - paran/elèv pa jwenn okenn done sou lòt moun nan dashboard la.
     stats = svc.school_stats()
     tasks = []
-    debts = svc.students_with_debt()
-    if debts.exists():
-        tasks.append(f"{debts.count()} elèv gen frè lekòl ki pa peye.")
-    absents = svc.repeated_absences(3)
-    if absents:
-        tasks.append(f"{len(absents)} elèv gen absans repete (3+).")
+    if role in ("superadmin", "admin", "directeur"):
+        debts = svc.students_with_debt()
+        if debts.exists():
+            tasks.append(f"{debts.count()} elèv gen frè lekòl ki pa peye.")
+    if role in ("superadmin", "admin", "directeur", "professeur"):
+        absents = svc.repeated_absences(3)
+        if absents:
+            tasks.append(f"{len(absents)} elèv gen absans repete (3+).")
     return JsonResponse({
+        "role": role,
         "stats": stats,
         "analysis": [
             {"type": "atansyon", "text": f"{len(tasks)} dosye mande atansyon."} if tasks
