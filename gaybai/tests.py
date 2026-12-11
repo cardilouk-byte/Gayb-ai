@@ -1,0 +1,122 @@
+"""Tès otomatik GAYB AI + modil lekòl la.
+
+Kouri:  python manage.py test
+Tès sa yo sèvi ak bazdone tès (pa janm done reyèl elèv yo).
+"""
+
+import json
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+
+from school.models import AcademicYear, Classroom, SchoolFee, Student, Subject
+from school.services import finance_summary, school_stats, student_average
+
+User = get_user_model()
+
+
+class BaseTest(TestCase):
+    def setUp(self):
+        self.year = AcademicYear.objects.create(name="2026-2027", is_current=True)
+        self.admin = User.objects.create_user(
+            username="admin", password="test1234!", role="admin", is_staff=True)
+        self.secretary = User.objects.create_user(
+            username="secretaire", password="test1234!", role="secretaire")
+        self.parent = User.objects.create_user(
+            username="parent", password="test1234!", role="parent")
+        self.cls = Classroom.objects.create(name="6e A", level="Fondamental 6", academic_year=self.year)
+        self.math = Subject.objects.create(name="Mathématiques", code="MATH", coefficient=2)
+        self.student = Student.objects.create(
+            first_name="Marie", last_name="Jean", gender="F", classroom=self.cls,
+            academic_year=self.year)
+        self.client = Client()
+
+
+class SchoolServicesTest(BaseTest):
+    def test_matricule_auto(self):
+        self.assertTrue(self.student.matricule.startswith("SM-2026-"))
+
+    def test_stats(self):
+        s = school_stats()
+        self.assertEqual(s["students"], 1)
+        self.assertEqual(s["girls"], 1)
+        self.assertEqual(s["boys"], 0)
+
+    def test_average(self):
+        self.student.grades.create(subject=self.math, period="T1", score=80)
+        self.student.grades.create(subject=self.math, period="T1", score=90)
+        result = student_average(self.student, "T1")
+        self.assertEqual(result["average"], 85.0)
+
+    def test_finance(self):
+        SchoolFee.objects.create(student=self.student, label="Scolarité T1",
+                                 amount_due=5000, amount_paid=2000)
+        f = finance_summary()
+        self.assertEqual(str(f["outstanding"]), "3000.00")
+        self.assertEqual(f["unpaid_records"], 1)
+
+
+class PermissionTest(BaseTest):
+    def test_parent_cannot_create_student(self):
+        from gaybai import tools
+        result = tools.execute_tool(self.parent, "create_student",
+                                    {"first_name": "X", "last_name": "Y", "gender": "F"})
+        self.assertFalse(result["ok"])
+        self.assertIn("otorizasyon", result["error"])
+
+    def test_audit_logged_on_refusal(self):
+        from gaybai import tools
+        from gaybai.models import AuditLog
+        tools.execute_tool(self.parent, "create_student", {})
+        self.assertTrue(AuditLog.objects.filter(status="refused", action="create_student").exists())
+
+    def test_admin_can_create_teacher(self):
+        from gaybai import tools
+        result = tools.execute_tool(self.admin, "create_teacher",
+                                    {"username": "prof1", "first_name": "Pierre",
+                                     "last_name": "Louis"})
+        self.assertTrue(result["ok"])
+        self.assertTrue(User.objects.filter(username="prof1", role="professeur").exists())
+
+    def test_secretary_cannot_create_teacher(self):
+        from gaybai import tools
+        result = tools.execute_tool(self.secretary, "create_teacher",
+                                    {"username": "prof2", "first_name": "A", "last_name": "B"})
+        self.assertFalse(result["ok"])
+
+
+class AgentTest(BaseTest):
+    """Tès ajan GAYB AI ak yon modèl moke (pa gen bezwen kle API pou teste)."""
+
+    def _mock_llm(self, payloads):
+        seq = iter(payloads)
+        return mock.patch("gaybai.agent.llm.chat", side_effect=lambda m: next(seq))
+
+    def test_stats_question(self):
+        payloads = [
+            json.dumps({"tool": "get_school_stats", "arguments": {}}),
+            json.dumps({"reply": "Lekòl la gen 1 elèv enskri."}),
+        ]
+        with self._mock_llm(payloads):
+            self.client.force_login(self.admin)
+            r = self.client.post("/gayb/chat/", {"message": "Konbyen elèv lekòl la genyen?"},
+                                 content_type="application/json")
+        data = r.json()
+        self.assertEqual(data["mode"], "online")
+        self.assertIn("1 elèv", data["reply"])
+        self.assertEqual(data["tool_results"][0]["result"]["students"], 1)
+
+    def test_local_fallback_without_llm(self):
+        from gaybai import llm as llm_mod
+        with mock.patch("gaybai.agent.llm.chat", side_effect=ConnectionError("no network")):
+            self.client.force_login(self.admin)
+            r = self.client.post("/gayb/chat/",
+                                 {"message": "Konbyen elèv genyen?"}, content_type="application/json")
+        data = r.json()
+        self.assertEqual(data["mode"], "local")
+        self.assertIn("Mòd lokal", data["reply"])
+
+    def test_chat_requires_login(self):
+        r = self.client.post("/gayb/chat/", {"message": "hi"}, content_type="application/json")
+        self.assertEqual(r.status_code, 403)

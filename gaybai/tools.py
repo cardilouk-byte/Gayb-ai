@@ -1,0 +1,215 @@
+"""Rejis tout ZOUTI GAYB AI ka itilize.
+
+Chak zouti = yon fonksyon reyèl nan school.services.py.
+GAYB AI pa gen dwa ekri SQL ni kòd Python lib: li sèlman rele zouti sa yo,
+e `execute_tool` verifye pèmisyon itilizatè a anvan chak egzekisyon.
+
+Schema (JSON Schema) sa yo se sa modèl Mistral la resevwa pou "tool calling".
+"""
+
+from school import services as svc
+from school.models import Classroom
+
+from . import audit
+
+TOOLS = [
+    {
+        "name": "get_school_stats",
+        "description": "Sa lekòl la genyen kounye a: kantite elèv, fi, gason, pwofesè, klas.",
+        "parameters": {"type": "object", "properties": {}},
+        "min_role": "any",
+        "run": lambda user, args: svc.school_stats(),
+    },
+    {
+        "name": "search_students",
+        "description": "Chèche elèv pa non oswa matricule. Pa manti: 'term' pou rechèch la.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "term": {"type": "string", "description": "Non, prenon oswa matricule"},
+                "classroom_id": {"type": "integer", "description": "ID klas (opsyonèl)"},
+            },
+        },
+        "min_role": "any",
+        "run": lambda user, args: [
+            {"id": s.id, "matricule": s.matricule, "nom": s.full_name, "classe": s.classroom.name if s.classroom else None}
+            for s in svc.search_students(args.get("term", ""), args.get("classroom_id"))[:20]
+        ],
+    },
+    {
+        "name": "create_student",
+        "description": "Enskri yon nouvo elèv. Bezwen first_name, last_name, gender (F oswa M).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "first_name": {"type": "string"},
+                "last_name": {"type": "string"},
+                "gender": {"type": "string", "enum": ["F", "M"]},
+                "birth_date": {"type": "string", "description": "AAAA-MM-JJ, opsyonèl"},
+                "parent_name": {"type": "string"},
+                "parent_phone": {"type": "string"},
+            },
+            "required": ["first_name", "last_name", "gender"],
+        },
+        "min_role": "secretaire",
+        "run": lambda user, args: {"created": True, "matricule": svc.create_student(user, args).matricule},
+    },
+    {
+        "name": "update_student",
+        "description": "Modifye fich yon elèv ki egziste deja (non, paran, klas...).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "updates": {"type": "object", "description": "Champ yo pou chanje"},
+            },
+            "required": ["student_id", "updates"],
+        },
+        "min_role": "secretaire",
+        "run": lambda user, args: {"updated": True, "matricule": svc.update_student(user, args["student_id"], args["updates"]).matricule},
+    },
+    {
+        "name": "create_teacher",
+        "description": "Kreye yon kont pwofesè ak profil. Bezwen username, first_name, last_name.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "username": {"type": "string"},
+                "first_name": {"type": "string"},
+                "last_name": {"type": "string"},
+                "specialty": {"type": "string"},
+            },
+            "required": ["username", "first_name", "last_name"],
+        },
+        "min_role": "admin",
+        "run": lambda user, args: svc.create_teacher(user, args["username"], args["first_name"], args["last_name"], args.get("specialty", "")),
+    },
+    {
+        "name": "create_classroom",
+        "description": "Kreye yon klas. Bezwen name (ex: '6e A') ak level.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "level": {"type": "string"},
+                "year_name": {"type": "string", "description": "ex: 2027-2028 (opsyonèl)"},
+            },
+            "required": ["name", "level"],
+        },
+        "min_role": "admin",
+        "run": lambda user, args: {"created": True, "classe": svc.create_classroom(user, args["name"], args["level"], args.get("year_name")).name},
+    },
+    {
+        "name": "assign_teacher_to_class",
+        "description": "Plase yon pwofesè kòm pwofesè prensipal yon klas.",
+        "parameters": {
+            "type": "object",
+            "properties": {"teacher_id": {"type": "integer"}, "classroom_id": {"type": "integer"}},
+            "required": ["teacher_id", "classroom_id"],
+        },
+        "min_role": "admin",
+        "run": lambda user, args: {"assigned": True, "classe": svc.assign_teacher_to_class(user, args["teacher_id"], args["classroom_id"]).name},
+    },
+    {
+        "name": "student_average",
+        "description": "Kalkile mwayèn yon elèv (tout matyè) pou yon peryòd opsyonèl (T1/T2/T3).",
+        "parameters": {
+            "type": "object",
+            "properties": {"student_id": {"type": "integer"}, "period": {"type": "string", "enum": ["T1", "T2", "T3"]}},
+            "required": ["student_id"],
+        },
+        "min_role": "any",
+        "run": lambda user, args: svc.student_average(
+            svc.search_students().get(id=args["student_id"]), args.get("period")
+        ),
+    },
+    {
+        "name": "class_performance",
+        "description": "Analiz pèfòmans yon klas: mwayèn jeneral ak kantite nòt.",
+        "parameters": {
+            "type": "object",
+            "properties": {"classroom_id": {"type": "integer"}, "period": {"type": "string", "enum": ["T1", "T2", "T3"]}},
+            "required": ["classroom_id"],
+        },
+        "min_role": "any",
+        "run": lambda user, args: svc.class_performance(
+            Classroom.objects.get(id=args["classroom_id"]), args.get("period")
+        ),
+    },
+    {
+        "name": "repeated_absences",
+        "description": "Lis elèv ki gen absans repete (pa defo: 3 oswa plis).",
+        "parameters": {
+            "type": "object",
+            "properties": {"min_count": {"type": "integer"}},
+        },
+        "min_role": "any",
+        "run": lambda user, args: list(svc.repeated_absences(args.get("min_count", 3))),
+    },
+    {
+        "name": "finance_summary",
+        "description": "Bilan finansye: total dwe, total peye, lajan ki rete.",
+        "parameters": {"type": "object", "properties": {}},
+        "min_role": "directeur",
+        "run": lambda user, args: {k: str(v) for k, v in svc.finance_summary().items()},
+    },
+    {
+        "name": "students_with_debt",
+        "description": "Lis elèv ki pa peye frè lekòl yo anvan.",
+        "parameters": {"type": "object", "properties": {}},
+        "min_role": "directeur",
+        "run": lambda user, args: [
+            {"elèv": f.student.full_name, "dwe": str(f.balance), "libellé": f.label}
+            for f in svc.students_with_debt()[:20]
+        ],
+    },
+]
+
+# Ran wòl pou konpare pèmisyon
+ROLE_RANK = {"any": 0, "eleve": 0, "parent": 0, "professeur": 1, "secretaire": 2,
+             "directeur": 3, "admin": 4, "superadmin": 5}
+
+# Aksyon ki mande konfimasyon iman anvan egzekisyon
+CONFIRMATION_TOOLS = {"create_student", "update_student", "create_teacher",
+                      "create_classroom", "assign_teacher_to_class"}
+
+
+def tools_schema():
+    """Schema Mistral API ap itilize pou tool calling."""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": t["name"],
+                "description": t["description"],
+                "parameters": t["parameters"],
+            },
+        }
+        for t in TOOLS
+    ]
+
+
+def execute_tool(user, name, arguments):
+    """Egzekite yon zouti ak kontwòl pèmisyon + jounal odit.
+
+    Retounen dict {ok, result?} oswa {ok: False, error}.
+    Pa janm leve eksepsyon pou modèl la ka wè erè a epi korije l.
+    """
+    tool = next((t for t in TOOLS if t["name"] == name), None)
+    if not tool:
+        return {"ok": False, "error": f"Zouti '{name}' pa egziste."}
+    user_rank = ROLE_RANK.get(user.role, 0)
+    required = ROLE_RANK[tool["min_role"]]
+    if tool["min_role"] != "any" and user_rank < required:
+        audit.log(user, name, str(arguments)[:500], status="refused",
+                  detail="Pèmisyon ensifizan")
+        return {"ok": False,
+                "error": f"Ou ({user.role}) pa gen otorizasyon pou aksyon '{name}'. "
+                         f"Li mande wòl: {tool['min_role']}."}
+    try:
+        result = tool["run"](user, arguments or {})
+    except Exception as exc:
+        audit.log(user, name, str(arguments)[:500], status="failed", detail=str(exc)[:300])
+        return {"ok": False, "error": str(exc)}
+    audit.log(user, name, str(arguments)[:500], status="ok", detail=str(result)[:300])
+    return {"ok": True, "result": result}
