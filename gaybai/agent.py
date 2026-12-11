@@ -100,8 +100,11 @@ def _try_confirm_pending(user, message):
         if result.get("ok"):
             verification = _verify_action(user, pending.tool, args, result)
             _learn_action(user, pending.tool, args, verification)
-            reply = ("✅ Konfime. Mwen egzekite: " + pending.tool + ". "
-                     + verification + " Rezilta: "
+            verified = not _verification_failed(verification)
+            head = ("✅ Konfime. Mwen egzekite: " + pending.tool + ". " if verified
+                    else "⚠ Aksyon lan kouri men mwen PA KA VERIFYE l nan bazdone a ("
+                         + pending.tool + "). Mwen pa ka di se yon siksè konfime. ")
+            reply = (head + verification + " Rezilta: "
                      + json.dumps(result.get("result"), default=str, ensure_ascii=False))
         else:
             reply = ("❌ Egzekisyon pa siksè pou " + pending.tool + ": "
@@ -113,6 +116,14 @@ def _try_confirm_pending(user, message):
     # Lòt demann: n anile aksyon ki tann nan pou sekirite.
     PendingAction.objects.filter(id=pending.id).delete()
     return None
+
+
+_VERIFY_FAIL_MARKERS = ("PA JWENN", "PA KONFIME", "PA VERIFYE", "pa ka fèt", "pa jwenn")
+
+
+def _verification_failed(verification):
+    """Vrè si verifikasyon an alèt: GAYB pa dwe deklare siksè lè sa a."""
+    return any(m in str(verification) for m in _VERIFY_FAIL_MARKERS)
 
 
 def _verify_action(user, tool, args, result):
@@ -136,9 +147,19 @@ def _verify_action(user, tool, args, result):
             exists = Teacher.objects.filter(user__username=str(r.get("username", ""))).exists()
             return "✔ Verifye nan bazdone a: kont pwofesè " + str(r.get("username")) + (" egziste." if exists else " PA JWENN!")
         if tool == "assign_teacher_to_class":
-            c = Classroom.objects.filter(name=str(r.get("classe", ""))).first()
-            ok = bool(c and c.main_teacher_id)
-            return "✔ Verifye nan bazdone a: pwofesè prensipal " + ("afekte nan " + c.name + "." if ok else " PA JWENN!")
+            classe = str(r.get("classe", "") or args.get("classe", ""))
+            c = (Classroom.objects.select_related("main_teacher")
+                 .filter(name=classe).first())
+            if not (c and c.main_teacher_id):
+                return ("✔ Verifye nan bazdone a: pwofesè prensipal PA JWENN sou klas "
+                        + classe + "!")
+            want = str(args.get("professeur") or args.get("teacher")
+                       or r.get("professeur") or r.get("teacher") or "")
+            got = str(getattr(c.main_teacher, "username", "") or "")
+            if want and want.lower() not in got.lower():
+                return ("⚠ PA VERIFYE: klas " + c.name + " gen pwofesè '" + got
+                        + "', pa pwofesè '" + want + "' ou te mande a!")
+            return "✔ Verifye nan bazdone a: pwofesè " + got + " afekte nan " + c.name + "."
         if tool == "save_grade":
             exists = Grade.objects.filter(id=r.get("grade_id")).exists()
             return "✔ Verifye nan bazdone a: nòt #" + str(r.get("grade_id")) + (" anrejistre." if exists else " PA JWENN!")
@@ -163,11 +184,29 @@ def _verify_action(user, tool, args, result):
     return ""
 
 
+# Chanp ki ka genyen done pèsonèl elèv/paran: PA JANM antre nan memwa IA a.
+_PERSONAL_KEYS = ("nom", "name", "prenom", "first_name", "last_name", "phone",
+                  "telephone", "tel", "address", "adresse", "email", "parent",
+                  "birth", "naissance", "matricule", "gender", "sexe")
+
+
+def _sanitize_args_for_memory(args):
+    """Retire tout chanp pèsonèl anvan anrejistre yon aksyon nan memwa."""
+    safe = {}
+    for k, v in (args or {}).items():
+        kl = str(k).lower()
+        if any(p in kl for p in _PERSONAL_KEYS):
+            continue
+        safe[k] = v
+    return safe
+
+
 def _learn_action(user, tool, args, verification):
-    """Memwa: GAYB sonje aksyon konplè yo pou konvèsasyon k ap vini."""
+    """Memwa: GAYB sonje aksyon konplè yo, SANS done pèsonèl elèv/paran."""
     try:
         summary = "Aksyon " + tool + " egzekite pa " + str(getattr(user, "username", "")) + ": "
-        summary += json.dumps(args, default=str, ensure_ascii=False)[:200]
+        summary += json.dumps(_sanitize_args_for_memory(args), default=str,
+                              ensure_ascii=False)[:200]
         memory.learn(user, summary, kind="action")
     except Exception:
         pass
