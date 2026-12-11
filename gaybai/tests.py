@@ -5,6 +5,7 @@ Tès sa yo sèvi ak bazdone tès (pa janm done reyèl elèv yo).
 """
 
 import json
+import inspect
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -302,7 +303,6 @@ class SecurityFixTest(BaseTest):
     def test_confirmed_action_writes_audit(self):
         """Konfimasyon an pa dwe tonbe: audit la dwe enpòte nan agent.py."""
         from gaybai import agent, tools
-        # modil audit la dwe enpòte nan agent
         self.assertTrue(hasattr(agent, "audit"))
         from gaybai.models import AuditLog
         args = {"first_name": "Ti", "last_name": "Moun", "gender": "F"}
@@ -327,10 +327,40 @@ class SecurityFixTest(BaseTest):
 
     def test_csrf_not_exempt(self):
         """Pa gen csrf_exempt kounye a: tout POST API pwoteje."""
-        import inspect
         from gaybai import views as gviews
         from school import views as sviews
         for v in (gviews.chat, sviews.api_save_grade, sviews.api_save_attendance,
                   sviews.api_create_fee, sviews.api_record_payment):
             src = inspect.getsource(v)
             self.assertNotIn("csrf_exempt", src)
+
+
+class RobustnessTest(BaseTest):
+    """Pakèt 6: otantifikasyon sou POST API + jesyon JSON pa valab."""
+
+    def test_anonymous_post_grade_not_500(self):
+        r = self.client.post("/api/grades/save/", {}, content_type="application/json")
+        self.assertIn(r.status_code, (302, 403))  # login redirect oswa 403, PA 500
+
+    def test_anonymous_post_all_apis_not_500(self):
+        for u in ("/api/attendance/save/", "/api/fees/create/", "/api/fees/pay/"):
+            r = self.client.post(u, {}, content_type="application/json")
+            self.assertIn(r.status_code, (302, 403), u)
+
+    def test_invalid_json_grade(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/api/grades/save/", b"{no es json", content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("JSON", r.json()["error"])
+
+    def test_invalid_json_chat(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/gayb/chat/", b"{{{", content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_login_required_on_post_apis(self):
+        """Chak POST API gen @login_required (verifye pa tèks sous la)."""
+        from school import views as sviews
+        for v in (sviews.api_save_grade, sviews.api_save_attendance,
+                  sviews.api_create_fee, sviews.api_record_payment):
+            self.assertIn("login_required", inspect.getsource(v))

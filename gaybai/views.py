@@ -1,9 +1,19 @@
+import json
+
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 
 from school import services as svc
 
 from . import agent, tools
+
+
+def _json_body(request):
+    """Parse kò JSON demann lan. Retounen (data, None) oswa (None, repons 400)."""
+    try:
+        return json.loads(request.body or b"{}"), None
+    except (ValueError, UnicodeDecodeError):
+        return None, JsonResponse({"error": "JSON pa valab."}, status=400)
 
 
 def dashboard_data(request):
@@ -33,11 +43,13 @@ def dashboard_data(request):
 
 @require_POST
 def chat(request):
-    """API chat GAYB AI: POST JSON {message: "..."} — CSRF pwoteje."""
+    """API chat GAYB AI: POST JSON {message: "..."} — CSRF + JSON valide."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Konekte davè."}, status=403)
-    import json
-    message = (json.loads(request.body or b"{}").get("message") or "").strip()
+    data, err = _json_body(request)
+    if err:
+        return err
+    message = (data.get("message") or "").strip()
     if not message:
         return JsonResponse({"error": "Mesaj vid."}, status=400)
     result = agent.handle_message(request.user, message)

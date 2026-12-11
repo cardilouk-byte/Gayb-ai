@@ -10,11 +10,14 @@ ki gen aksè kontwole sou done lekòl la.
 - **Konfidansyalite done timoun**: zouti `search_students`, `student_average`,
   `class_performance`, `repeated_absences` mande wòl **professeur+**.
   Paran ak elèv pa ka chèche done lòt timoun via GAYB AI.
-- **API elèv pwoteje**: `/api/students/` tou refize paran/elèv (menm règ
-  zouti yo). Tout done timoun pwoteje sou toude nivo: chat IA + API.
+- **API elèv pwoteje**: `/api/students/` refize paran/elèv (menm règ zouti yo).
+- **Otantifikasyon sou tout POST API**: `api_save_grade`, `api_save_attendance`,
+  `api_create_fee`, `api_record_payment` gen `@login_required`. Yon demann
+  san koneksyon resevwa redireksyon/403, pa janm erè 500.
+- **JSON valide**: kò JSON ki pa valab ap bay yon erè 400 kontwole
+  ("JSON pa valab"), pa janm eksepsyon 500.
 - **Konfimasyon iman**: tout zouti ki chanje done (kreye elèv/pwofesè/klas,
   modifye fich, afekte pwofesè) pa egzekite jiskaske itilizatè a reponn "wi".
-  GAYB AI mande konfimasyon, epi anile l si ou reponn lòt bagay.
   Chak konfimasyon anrejistre nan jounal odit la.
 - **CSRF pwoteje**: pa gen `csrf_exempt` nan okenn API. Tout POST (chat,
   nòt, absans, peman) mande token CSRF Django (`X-CSRFToken`).
@@ -33,7 +36,7 @@ pip install -r requirements.txt
 copy .env.example .env    # epi ouvri .env pou mete SECRET_KEY ak MISTRAL_API_KEY
 python manage.py migrate
 python manage.py createsuperuser
-python manage.py test     # 35 tès dwe pase
+python manage.py test     # 40 tès dwe pase
 python manage.py runserver
 ```
 
@@ -106,7 +109,8 @@ python manage.py test
 Tès yo kouvri: koneksyon pou tout wòl, konfidansyalite (paran bloke sou
 chat AK API), konfimasyon iman (tann + konfime + anile + odit konfimasyon),
 matricule otomatik, statistik, mwayèn, finans, pèmisyon, odit, ajan ak
-modèl moke, mòd lokal, validasyon, pwoteksyon CSRF.
+modèl moke, mòd lokal, validasyon, pwoteksyon CSRF, otantifikasyon sou
+POST API, jesyon JSON pa valab.
 
 ## Pwochain etap (pa implemente ankò - pa manti)
 
@@ -114,5 +118,5 @@ modèl moke, mòd lokal, validasyon, pwoteksyon CSRF.
 - **PostgreSQL**: bazdone a se SQLite; li pa adapte pou plizyè itilizatè
   an menm tan nan yon lekòl reyèl.
 - **Sovgad otomatik**: fèt manyèl ak `dumpdata`/`loaddata` kounye a.
-- Emplois du temps (AI Scheduler), analiz fichye (PDF/Word/Excel),
-  ak site vitrine: pa gen modil ankò.
+- Emplois du temps (AI Scheduler), analiz fichye (PDF/Word/Excel), vizyon,
+  rechèch entènèt, automatisation: pa gen modil ankò.
