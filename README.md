@@ -216,3 +216,43 @@ DB_PORT=5432
   kounye a (sèvi ak fr-FR kòm pi pre a).
 - Analiz PDF/Word/Excel (GAYB Vision) ak rechèch entènèt (GAYB Web): pa fèt.
 - Defo bazdone a: SQLite (PostgreSQL ap aktive sèlman ak DB_ENGINE nan .env).
+
+---
+
+## GAYB AI V8 — PROFESSIONAL EDITION (documentation française)
+
+### Installation sous Windows
+
+1. Installer Python 3.11+ depuis https://www.python.org/downloads/ (cocher « Add Python to PATH »).
+2. Télécharger le projet (bouton vert **Code → Download ZIP** ou `git clone`), puis le décompresser.
+3. Double-cliquer sur `INSTALLER_WINDOWS.bat` : il crée l'environnement virtuel, installe les dépendances, prépare le fichier `.env`, applique les migrations, crée le compte administrateur et démarre le serveur.
+4. Ouvrir http://127.0.0.1:8000/kont/konekte/ et se connecter.
+
+### Sécurité V8 (ce qui a changé)
+
+- **Statuts d'action explicites** : SUCCESS (exécutée et vérifiée en base), FAILED, PENDING, UNVERIFIED. Une action n'est jamais annoncée comme réussie avant une vérification réelle, et la mémoire de l'IA n'enregistre une action que si elle est vérifiée.
+- **Affectation des professeurs** : vérification par identifiant exact (teacher_id + classroom_id) et relation réelle en base ; refus explicite si le professeur ou la classe n'existe pas.
+- **Tableau de bord par rôle** : les données financières (dettes) ne sont visibles que de superadmin/admin/directeur ; les alertes d'absences que de l'équipe pédagogique ; parents et élèves ne reçoivent aucune donnée sur d'autres personnes.
+- **Mémoire protégée** : emails, numéros de téléphone haïtiens, matricules, mots de passe, tokens et clés API sont masqués, même s'ils sont cachés dans une phrase ordinaire. Les clés sensibles sont interdites dans la mémoire.
+- **24 outils vérifiés** : paramètres, types, permissions par rôle, confirmations, audit, transactions ; aucune opération simulée.
+
+### Fournisseurs IA
+
+- **Mistral** : clé dans `.env` (MISTRAL_API_KEY), timeout 60 s ; en cas d'échec, bascule automatique.
+- **Ollama** (local, sans Internet) : `AI_PROVIDER=ollama` ; si aucun fournisseur ne répond, le mode local garde les fonctions de base de données et l'interface indique clairement le mode.
+
+### Voix
+
+- **Synthèse vocale (TTS)** : ElevenLabs (eleven_multilingual_v2, voix française/créole configurable), avec repli automatique sur la voix du navigateur (Web Speech API).
+- **Reconnaissance vocale (STT)** : Web Speech API du navigateur (Chrome/Edge). Le créole haïtien n'a pas de moteur STT gratuit dans les navigateurs : l'option 🇭🇹 utilise la reconnaissance fr-FR (la plus proche) ; le texte, les réponses et la voix ElevenLabs restent en créole. Aucune reconnaissance créole n'est annoncée comme native.
+- TTS et STT sont vérifiés séparément : ElevenLabs configuré ne garantit pas la reconnaissance vocale.
+
+### Tests
+
+```bat
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test
+```
+
+Les tests vérifient notamment : statuts d'actions (pas de fausse confirmation), affectation exacte des professeurs, permissions du tableau de bord par rôle, confidentialité de la mémoire (données cachées dans des phrases), et les parcours existants (connexions, notes, absences, finances, audit).

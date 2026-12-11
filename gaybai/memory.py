@@ -9,7 +9,31 @@ De fonksyon:
 GAYB AI pa janm envante memwa: li sèlman li sa ki anrejistre isit la.
 """
 
+import re
+
 from .models import GaybMemory
+
+# --- Sanitizasyon done pèsonèl (V8) ---
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+_MATRICULE_RE = re.compile(r"\bSM-\d{4}-\d+\b")
+# Telefòn Ayiti: 8 chif kontinye kòmanse 2/3/4, oswa ak prefiks +509.
+_PHONE_RE = re.compile(r"(?:\+509\s?)?\b[234]\d{7}\b")
+_SECRET_RE = re.compile(r"(?i)\b(password|passwd|mot\s+de\s+passe|modpas|token|"
+                        r"api[_-]?key|secret|cle\s+sekre|sk-[A-Za-z0-9]+)\b\s*[:=]?\s*\S*")
+
+
+def sanitize(text):
+    """Maske done pèsonèl ak sekrè nan yon tèks lib anvan anrejistre.
+
+    Politik minimizasyon V8: menm si done pèsonèl kache nan yon fraz
+    òdinè, nou pa dwe mete yo nan memwa jeneral IA a.
+    """
+    t = str(text)
+    t = _SECRET_RE.sub("[SEKRE EFASE]", t)
+    t = _EMAIL_RE.sub("[EMAIL EFASE]", t)
+    t = _MATRICULE_RE.sub("[MATRICULE EFASE]", t)
+    t = _PHONE_RE.sub("[TELEFON EFASE]", t)
+    return t
 
 STOPWORDS = {"the", "a", "an", "de", "la", "le", "les", "un", "une", "et",
              "nan", "ak", "pou", "se", "ki", "yon", "mwen", "ou", "li",
@@ -25,8 +49,12 @@ def _keywords(text, max_words=8):
 
 
 def learn(user, content, kind="context", keywords=None):
-    """Anrejistre yon fè. Si menm kontni a egziste, n mete l ajou (pa duplike)."""
-    content = str(content).strip()
+    """Anrejistre yon fè. Si menm kontni a egziste, n mete l ajou (pa duplike).
+
+    V8: kontni an pase nan sanitize() anvan anrejistre — pa gen email,
+    telefòn, matricule oswa sekrè ki antre nan memwa jeneral la.
+    """
+    content = sanitize(content).strip()
     if not content:
         return None
     kws = keywords or _keywords(content)

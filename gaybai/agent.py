@@ -99,17 +99,20 @@ def _try_confirm_pending(user, message):
                   detail=str(result)[:300])
         if result.get("ok"):
             verification = _verify_action(user, pending.tool, args, result)
-            _learn_action(user, pending.tool, args, verification)
             verified = not _verification_failed(verification)
+            status = "SUCCESS" if verified else "UNVERIFIED"
+            # Règ V8: memwa a anrejistre aksyon an SÈLMAN lè verifikasyon an reyèl.
+            if verified:
+                _learn_action(user, pending.tool, args, verification)
             head = ("✅ Konfime. Mwen egzekite: " + pending.tool + ". " if verified
                     else "⚠ Aksyon lan kouri men mwen PA KA VERIFYE l nan bazdone a ("
                          + pending.tool + "). Mwen pa ka di se yon siksè konfime. ")
-            reply = (head + verification + " Rezilta: "
+            reply = ("[" + status + "] " + head + verification + " Rezilta: "
                      + json.dumps(result.get("result"), default=str, ensure_ascii=False))
         else:
             reply = ("❌ Egzekisyon pa siksè pou " + pending.tool + ": "
-                     + str(result.get("error")))
-        return {"reply": reply,
+                     + str(result.get("error")) + " [FAILED]")
+        return {"reply": reply, "status": status if result.get("ok") else "FAILED",
                 "tool_results": [{"tool": pending.tool, "arguments": args,
                                   "result": result}],
                 "mode": "confirmed"}
@@ -118,7 +121,8 @@ def _try_confirm_pending(user, message):
     return None
 
 
-_VERIFY_FAIL_MARKERS = ("PA JWENN", "PA KONFIME", "PA VERIFYE", "pa ka fèt", "pa jwenn")
+_VERIFY_FAIL_MARKERS = ("PA JWENN", "PA KONFIME", "PA VERIFYE", "pa ka fèt",
+                         "pa jwenn", "ERE BASE DONE")
 
 
 def _verification_failed(verification):
@@ -147,19 +151,23 @@ def _verify_action(user, tool, args, result):
             exists = Teacher.objects.filter(user__username=str(r.get("username", ""))).exists()
             return "✔ Verifye nan bazdone a: kont pwofesè " + str(r.get("username")) + (" egziste." if exists else " PA JWENN!")
         if tool == "assign_teacher_to_class":
-            classe = str(r.get("classe", "") or args.get("classe", ""))
+            t = Teacher.objects.filter(id=args.get("teacher_id")).first()
             c = (Classroom.objects.select_related("main_teacher")
-                 .filter(name=classe).first())
-            if not (c and c.main_teacher_id):
-                return ("✔ Verifye nan bazdone a: pwofesè prensipal PA JWENN sou klas "
-                        + classe + "!")
-            want = str(args.get("professeur") or args.get("teacher")
-                       or r.get("professeur") or r.get("teacher") or "")
-            got = str(getattr(c.main_teacher, "username", "") or "")
-            if want and want.lower() not in got.lower():
-                return ("⚠ PA VERIFYE: klas " + c.name + " gen pwofesè '" + got
-                        + "', pa pwofesè '" + want + "' ou te mande a!")
-            return "✔ Verifye nan bazdone a: pwofesè " + got + " afekte nan " + c.name + "."
+                 .filter(id=args.get("classroom_id")).first())
+            if not t:
+                return ("⚠ PA VERIFYE: pwofesè #" + str(args.get("teacher_id"))
+                        + " pa egziste!")
+            if not c:
+                return ("⚠ PA VERIFYE: klas #" + str(args.get("classroom_id"))
+                        + " pa egziste!")
+            if c.main_teacher_id != t.id:
+                got = str(getattr(c.main_teacher, "username", "") or "asen")
+                return ("⚠ PA VERIFYE: klas " + c.name + " (#" + str(c.id)
+                        + ") gen pwofesè '" + got + "', pa pwofesè #"
+                        + str(t.id) + " ou te mande a!")
+            return ("✔ Verifye nan bazdone a: pwofesè " + t.user.username
+                    + " (#" + str(t.id) + ") afekte kòm prensipal nan klas "
+                    + c.name + " (#" + str(c.id) + ").")
         if tool == "save_grade":
             exists = Grade.objects.filter(id=r.get("grade_id")).exists()
             return "✔ Verifye nan bazdone a: nòt #" + str(r.get("grade_id")) + (" anrejistre." if exists else " PA JWENN!")
@@ -179,15 +187,18 @@ def _verify_action(user, tool, args, result):
         if tool == "remember_fact":
             mem = GaybMemory.objects.filter(user=user, content=str(r.get("content", ""))).exists()
             return "✔ Memwa anrejistre." if mem else "⚠ Memwa pa jwenn."
-    except Exception as exc:  # verifikasyon pa dwe tonbe repons lan
-        return "⚠ Verifikasyon pa ka fèt: " + str(exc)[:120]
-    return ""
+    except Exception as exc:  # erè bazdone = ECHÈK eksplisit, pa siksè
+        return "⚠ ERE BASE DONE pandan verifikasyon: " + str(exc)[:120]
+    # Pa gen verifikatè espesifik = aksyon PA VERIFYE (pa janm siksè asipsyon).
+    return "⚠ PA VERIFYE: pa gen verifikatè espesifik pou zouti sa a."
 
 
 # Chanp ki ka genyen done pèsonèl elèv/paran: PA JANM antre nan memwa IA a.
 _PERSONAL_KEYS = ("nom", "name", "prenom", "first_name", "last_name", "phone",
                   "telephone", "tel", "address", "adresse", "email", "parent",
-                  "birth", "naissance", "matricule", "gender", "sexe")
+                  "birth", "naissance", "matricule", "gender", "sexe",
+                  "password", "passwd", "mot_de_passe", "modpas", "token",
+                  "api_key", "secret", "key", "credential")
 
 
 def _sanitize_args_for_memory(args):
@@ -197,7 +208,8 @@ def _sanitize_args_for_memory(args):
         kl = str(k).lower()
         if any(p in kl for p in _PERSONAL_KEYS):
             continue
-        safe[k] = v
+        # Minimizasyon: menm nan tèks lib, nou maske email/telefòn/matricule/sekrè.
+        safe[k] = memory.sanitize(v) if isinstance(v, str) else v
     return safe
 
 
