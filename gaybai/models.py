@@ -40,3 +40,32 @@ class PendingAction(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class GaybMemory(models.Model):
+    """Memwa alontèm GAYB AI: fè ki enpòtan pou chak itilizatè.
+
+    V5: GAYB ka sonje enfòmasyon ki repete (preferans, kontèks pwojè,
+    rezime aksyon konfime) epi sèvi ak l nan konvèsasyon k ap vini yo.
+    """
+
+    KINDS = [
+        ("explicit", "Itilizatè a mande GAYB sonje l"),
+        ("action", "Rezime aksyon ki konfime e egzekite"),
+        ("context", "Kontèks pwojè oswa preferans detekte"),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="memories")
+    kind = models.CharField(max_length=12, choices=KINDS, default="context")
+    content = models.TextField()
+    keywords = models.CharField(max_length=300, blank=True)  # mo kle pou retwouve l
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        verbose_name = "Mémoire GAYB"
+        verbose_name_plural = "Mémoires GAYB"
+
+    def __str__(self):
+        return f"[{self.kind}] {self.content[:60]}"
