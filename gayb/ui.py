@@ -12,12 +12,14 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPlainTextEdit,
     QPushButton,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from .core import GaybCore
+from .model_ui import ModelManagerPanel
 from .ollama import TaskStoppedError
 
 
@@ -49,9 +51,11 @@ class ChatWorker(QThread):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, core: GaybCore):
+    def __init__(self, core: GaybCore, model_manager=None):
         super().__init__()
         self.core = core
+        self.model_manager = model_manager
+        self.model_panel: ModelManagerPanel | None = None
         self._worker: ChatWorker | None = None
         self._cancel_event: threading.Event | None = None
         self.setWindowTitle("GAYB AI — Noyau desktop")
@@ -112,12 +116,21 @@ class MainWindow(QMainWindow):
 
         content.addLayout(conversation_panel, 3)
         content.addLayout(side_panel, 1)
-        root.addLayout(content, 1)
+        tabs = QTabWidget()
+        conversation_tab = QWidget()
+        conversation_tab.setLayout(content)
+        tabs.addTab(conversation_tab, "Conversation")
+        if self.model_manager is not None:
+            self.model_panel = ModelManagerPanel(self.model_manager)
+            tabs.addTab(self.model_panel, "Modèles IA")
+        else:
+            tabs.addTab(QLabel("Gestionnaire de modèles non configuré."), "Modèles IA")
+        root.addWidget(tabs, 1)
         self.setStyleSheet(
             """
             QMainWindow, QWidget { background: #071018; color: #d9f7ff; }
             QLabel#title { color: #35d6ff; font-size: 26px; font-weight: 700; }
-            QTextEdit, QPlainTextEdit, QLineEdit, QComboBox {
+            QTextEdit, QPlainTextEdit, QLineEdit, QComboBox, QTableWidget, QTabWidget {
                 background: #0d1d29; color: #e8fbff; border: 1px solid #174b63;
                 border-radius: 6px; padding: 8px; selection-background-color: #087b9b;
             }
@@ -210,4 +223,8 @@ class MainWindow(QMainWindow):
                 self.status_label.setText("Fermeture annulée — Ollama répond encore.")
                 event.ignore()
                 return
+        if self.model_panel is not None and not self.model_panel.shutdown():
+            self.status_label.setText("Fermeture annulée — gestion des modèles active.")
+            event.ignore()
+            return
         super().closeEvent(event)

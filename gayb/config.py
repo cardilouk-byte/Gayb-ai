@@ -14,6 +14,7 @@ class DesktopConfig:
     ollama_url: str
     database: Path
     model_roles: dict[str, str]
+    gguf_directories: tuple[Path, ...] = ()
 
 
 def _validate_ollama_url(value: str) -> str:
@@ -25,6 +26,10 @@ def _validate_ollama_url(value: str) -> str:
     return value.rstrip("/")
 
 
+def _expand_path(value: str) -> Path:
+    return Path(os.path.expandvars(os.path.expanduser(value))).expanduser()
+
+
 def load_config(path: str | Path | None = None) -> DesktopConfig:
     configured_path = path or os.getenv("GAYB_CONFIG")
     data = {}
@@ -33,12 +38,12 @@ def load_config(path: str | Path | None = None) -> DesktopConfig:
         if default_path.exists():
             configured_path = default_path
     if configured_path is not None:
-        config_path = Path(configured_path).expanduser()
+        config_path = _expand_path(str(configured_path))
         with config_path.open("r", encoding="utf-8") as handle:
             data = json.load(handle)
     if not isinstance(data, dict):
         raise ValueError("Le fichier de configuration GAYB doit contenir un objet JSON.")
-    unknown_keys = set(data) - {"ollama_url", "database", "model_roles"}
+    unknown_keys = set(data) - {"ollama_url", "database", "model_roles", "gguf_directories"}
     if unknown_keys:
         raise ValueError(f"Clés de configuration inconnues : {sorted(unknown_keys)}")
     ollama_url = _validate_ollama_url(
@@ -49,15 +54,23 @@ def load_config(path: str | Path | None = None) -> DesktopConfig:
         os.getenv("GAYB_DB_PATH", str(Path.home() / ".gayb" / "gayb.sqlite3")),
     )
     model_roles = data.get("model_roles", {})
+    gguf_directories = data.get(
+        "gguf_directories", [str(Path.home() / "Downloads" / "model yo")]
+    )
     if not isinstance(database, str) or not database.strip():
         raise ValueError("database doit être un chemin non vide.")
     if not isinstance(model_roles, dict):
         raise ValueError("model_roles doit être un objet JSON.")
+    if not isinstance(gguf_directories, list) or not all(
+        isinstance(item, str) and item.strip() for item in gguf_directories
+    ):
+        raise ValueError("gguf_directories doit être une liste de chemins non vides.")
     for name, role in model_roles.items():
         if not isinstance(name, str) or not isinstance(role, str) or role not in VALID_ROLES:
             raise ValueError(f"Rôle de modèle invalide pour '{name}'.")
     return DesktopConfig(
         ollama_url=ollama_url,
-        database=Path(database).expanduser(),
+        database=_expand_path(database),
         model_roles=dict(model_roles),
+        gguf_directories=tuple(_expand_path(item) for item in gguf_directories),
     )

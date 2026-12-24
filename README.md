@@ -265,7 +265,8 @@ Le package `gayb/` ajoute une application desktop autonome sans modifier les fon
 ### Implémenté
 
 - Noyau de conversation avec historique SQLite et journal horodaté des actions.
-- Client Ollama réel (`/api/tags` et `/api/chat` en flux), sans téléchargement automatique de modèles.
+- Client Ollama réel (`/api/tags`, `/api/ps`, `/api/generate` et `/api/chat` en flux), sans téléchargement automatique de modèles.
+- Onglet graphique de gestion des modèles : détection Ollama/GGUF, tailles, états, RAM/GPU, chargement, arrêt, tests, modèle principal et spécialités.
 - Routeur de modèles : conversation, raisonnement, vision, transcription et embeddings.
 - Whisper et Nomic sont exclus des tâches de conversation ; un modèle inconnu n'est pas attribué automatiquement.
 - Interface PySide6 sombre avec conversation texte, choix de la tâche, bouton STOP et journal.
@@ -277,7 +278,7 @@ Le package `gayb/` ajoute une application desktop autonome sans modifier les fon
 - Le wake word, l'avatar 3D, la reconnaissance vocale locale et la synthèse vocale locale ne sont pas implémentés.
 - Le contrôle de Windows, le navigateur, Blender, les messages et les réseaux sociaux ne sont pas implémentés.
 - STOP est coopératif : il est vérifié avant l'appel et entre les fragments de la réponse Ollama ; une requête réseau bloquée doit se terminer ou expirer.
-- La gestion dynamique de la RAM/GPU, le déchargement des modèles et l'exécution directe des GGUF avec llama.cpp ne sont pas encore implémentés.
+- L’exécution directe des GGUF avec llama.cpp et le chargement simultané de plusieurs modèles ne sont pas implémentés. La surveillance RAM/GPU et le déchargement Ollama sont disponibles, mais restent à valider sur le PC cible.
 - Une conversation réelle exige Ollama démarré et au moins un modèle conversationnel présent dans `ollama list`.
 
 ### Installation sous Windows
@@ -297,6 +298,12 @@ Ou double-cliquer sur `INSTALLER_GAYB_DESKTOP_WINDOWS.bat`.
 Adapter `config/gayb_desktop.json` aux noms exacts affichés par `ollama list`. Les rôles automatiques reconnaissent notamment Qwen, GPT-OSS, DeepSeek, Qwen3VL, Whisper et Nomic. Le fichier `ggml-model-q5_k.gguf` doit être identifié avant d'être attribué à un rôle.
 
 Sans fichier de configuration, la base est créée dans `%USERPROFILE%\.gayb\gayb.sqlite3`. Avec le fichier exemple, le chemin `.gayb/gayb.sqlite3` est relatif au dossier de lancement.
+
+### Gestion graphique des modèles
+
+Ouvrir l’onglet **Modèles IA** dans GAYB. Le panneau affiche les modèles Ollama et les fichiers GGUF sans les modifier. Les dossiers à analyser sont configurables avec `gguf_directories` dans `config/gayb_desktop.json` ; la valeur par défaut est `%USERPROFILE%/Downloads/model yo`.
+
+Les boutons Actualiser, Charger, Arrêter, Tester, Affecter la spécialité et Définir comme modèle principal appellent de vraies opérations. Le chargement est refusé si un autre modèle est actif, si la taille est inconnue ou si la RAM est insuffisante. Aucun modèle n’est téléchargé, supprimé ou déplacé. Un GGUF absent d’Ollama reste en lecture seule jusqu’à l’intégration d’un moteur llama.cpp.
 
 ### Tests du noyau desktop
 

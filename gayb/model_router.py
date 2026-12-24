@@ -15,6 +15,14 @@ TASK_ROLES = {
     "embeddings": ("embeddings",),
 }
 
+TASK_COMPATIBILITY = {
+    "conversation": {"conversation", "reasoning", "vision"},
+    "reasoning": {"reasoning", "conversation"},
+    "vision": {"vision"},
+    "speech_to_text": {"speech_to_text"},
+    "embeddings": {"embeddings"},
+}
+
 
 class ModelUnavailableError(LookupError):
     pass
@@ -57,6 +65,9 @@ class ModelRouter:
 
     def role_for(self, name: str) -> str:
         return self._model_roles.get(_normalize(name), infer_role(name))
+
+    def supports_task(self, task: str, name: str) -> bool:
+        return task in TASK_COMPATIBILITY and self.role_for(name) in TASK_COMPATIBILITY[task]
 
     def select(self, task: str, available_models) -> str:
         if task not in TASK_ROLES:

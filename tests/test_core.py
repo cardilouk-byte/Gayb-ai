@@ -29,6 +29,14 @@ class FakeClient:
         return self.reply
 
 
+class FakePreferences:
+    def preferences(self):
+        return {
+            "main_model": "qwen3.5:4b",
+            "roles": {"reasoning": "deepseek-r1:1.5b"},
+        }
+
+
 class GaybCoreTest(unittest.TestCase):
     def setUp(self):
         self.store = GaybStore(":memory:")
@@ -57,6 +65,21 @@ class GaybCoreTest(unittest.TestCase):
         result = core.chat("Analyse ce code")
         self.assertEqual(result["task"], "reasoning")
         self.assertEqual(result["model"], "gpt-oss:20b")
+
+    def test_graphical_preferences_override_router(self):
+        client = FakeClient(models=["qwen3.5:4b", "deepseek-r1:1.5b"])
+        core = GaybCore(client, self.store, model_manager=FakePreferences())
+        self.assertEqual(core.chat("Bonjour")["model"], "qwen3.5:4b")
+        self.assertEqual(core.chat("Analyse ce code")["model"], "deepseek-r1:1.5b")
+
+    def test_incompatible_preference_is_ignored(self):
+        class InvalidPreferences:
+            def preferences(self):
+                return {"main_model": "whisper-small", "roles": {}}
+
+        client = FakeClient(models=["whisper-small", "qwen3.5:4b"])
+        core = GaybCore(client, self.store, model_manager=InvalidPreferences())
+        self.assertEqual(core.chat("Bonjour")["model"], "qwen3.5:4b")
 
     def test_unavailable_model_is_logged_as_failure(self):
         client = FakeClient(models=["whisper-small"])

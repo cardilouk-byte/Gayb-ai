@@ -5,8 +5,10 @@ import sys
 
 from .config import load_config
 from .core import GaybCore
+from .model_manager import ModelManager
 from .model_router import ModelRouter
 from .ollama import OllamaClient
+from .resources import ResourceMonitor
 from .storage import GaybStore
 
 
@@ -23,7 +25,15 @@ def main(argv=None) -> int:
         config = load_config(args.config)
         store = GaybStore(config.database)
         client = OllamaClient(config.ollama_url)
-        core = GaybCore(client, store, ModelRouter(config.model_roles))
+        router = ModelRouter(config.model_roles)
+        model_manager = ModelManager(
+            client,
+            store,
+            gguf_directories=config.gguf_directories,
+            resources=ResourceMonitor(),
+            router=router,
+        )
+        core = GaybCore(client, store, router, model_manager=model_manager)
     except Exception as exc:
         if store is not None:
             store.close()
@@ -42,7 +52,7 @@ def main(argv=None) -> int:
         )
         return 3
     application = QApplication([sys.argv[0]])
-    window = MainWindow(core)
+    window = MainWindow(core, model_manager)
     window.show()
     try:
         return application.exec()

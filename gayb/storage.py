@@ -56,6 +56,11 @@ class GaybStore:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS gayb_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             self._connection.commit()
@@ -172,6 +177,35 @@ class GaybStore:
             )
             self._connection.commit()
             return cursor.rowcount > 0
+
+    def set_setting(self, key: str, value: str) -> None:
+        normalized = self._normalize_key(key)
+        self._validate_value(value)
+        with self._lock:
+            self._connection.execute(
+                """
+                INSERT INTO gayb_settings (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                """,
+                (normalized, value, self._now()),
+            )
+            self._connection.commit()
+
+    def get_setting(self, key: str) -> str | None:
+        normalized = self._normalize_key(key)
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT value FROM gayb_settings WHERE key = ?", (normalized,)
+            ).fetchone()
+        return row["value"] if row else None
+
+    def settings(self) -> dict[str, str]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT key, value FROM gayb_settings ORDER BY key"
+            ).fetchall()
+        return {row["key"]: row["value"] for row in rows}
 
     def close(self) -> None:
         with self._lock:

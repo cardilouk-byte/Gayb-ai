@@ -15,6 +15,7 @@ class DesktopConfigTest(unittest.TestCase):
                     {
                         "ollama_url": "http://127.0.0.1:11434/",
                         "database": str(Path(directory) / "gayb.db"),
+                        "gguf_directories": [str(Path(directory) / "model yo")],
                         "model_roles": {"mon-modele": "conversation"},
                     }
                 ),
@@ -23,6 +24,7 @@ class DesktopConfigTest(unittest.TestCase):
             config = load_config(path)
             self.assertEqual(config.ollama_url, "http://127.0.0.1:11434")
             self.assertEqual(config.model_roles["mon-modele"], "conversation")
+            self.assertEqual(config.gguf_directories, (Path(directory) / "model yo",))
 
     def test_rejects_unknown_role(self):
         with tempfile.TemporaryDirectory() as directory:

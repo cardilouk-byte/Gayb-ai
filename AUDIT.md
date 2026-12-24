@@ -7,15 +7,16 @@ GAYB AI n'est pas déclaré terminé. Cette passe corrige les défauts démontr�
 ## Environnement et preuves
 
 - Sandbox : Debian 13, Python 3.12.14, 5 CPU logique, environ 5,9 Gio de RAM.
-- Présents : Django 5.1.15, DRF 3.17.2, requests 2.34.2, PySide6 6.12.1 dans un environnement virtuel temporaire.
+- Présents : Django 5.1.15, DRF 3.17.2, requests 2.34.2, PySide6 6.12.1 et psutil 7.2.2 dans un environnement virtuel temporaire.
 - Absents : Ollama, fichiers GGUF, Windows, Blender, FFmpeg, micro, téléphones et émulateurs.
-- `manage.py test` : **112 tests réussis**.
+- `manage.py test gaybai school` : **87 tests Django/SmartSchool réussis** ; `manage.py test` : **125 tests au total**, tests desktop inclus.
 - `manage.py check` : aucune erreur.
 - `makemigrations --check --dry-run` : aucune modification restante.
-- Tests desktop : **25 tests réussis**.
+- Tests desktop : **38 tests réussis**.
 - `pip check` : aucune dépendance cassée.
 - Intégration HTTP en loopback avec un serveur Ollama simulé + noyau + SQLite : réussie.
-- Smoke test PySide6 : bloqué par `libGL.so.1` absent du sandbox.
+- Cycle du gestionnaire en loopback — détecter, charger, tester et arrêter — : réussie avec Ollama simulé.
+- Smoke test PySide6 : bloqué par les bibliothèques système Qt absentes du sandbox (notamment `libGL.so.1`, `libEGL.so.1` et `libX11.so.6`).
 - Conversation avec un vrai modèle GGUF et coupure physique d'Internet : non exécutées, donc non validées.
 
 ## Corrections appliquées
@@ -31,16 +32,28 @@ GAYB AI n'est pas déclaré terminé. Cette passe corrige les défauts démontr�
 - Passage d'Ollama en fournisseur par défaut ; Mistral n'est contacté que si `MISTRAL_API_KEY` est configuré.
 - Correction de deux tests obsolètes : structure imbriquée du résultat d'un outil et unicité `(student, subject, period)` des notes.
 
+## Gestion graphique des modèles
+
+- Onglet PySide6 `Modèles IA` dans la fenêtre GAYB, sans terminal.
+- Détection Ollama via `/api/tags` et `/api/ps`, avec nom, taille et état chargé/installé.
+- Scan récursif en lecture seule des dossiers GGUF configurés, notamment `%USERPROFILE%/Downloads/model yo`.
+- Préférences du modèle principal et des spécialités persistées dans SQLite et reconnectées au routeur du noyau.
+- Chargement, arrêt et test direct via Ollama ; aucune opération `pull`, `delete`, suppression ou déplacement de fichier.
+- Un modèle chargé à la fois par défaut ; refus si un autre modèle est actif, si la taille est inconnue ou si la RAM est insuffisante.
+- RAM via `psutil` et GPU via `nvidia-smi` lorsqu’il est disponible.
+- Les GGUF non enregistrés dans Ollama restent en lecture seule : leur exécution directe exige llama.cpp, qui n’est pas implémenté.
+- Les choix graphiques ne sont pas validés sur le PC utilisateur tant qu’Ollama et les fichiers réels ne sont pas disponibles ; le smoke test Qt reste bloqué par les bibliothèques système Qt manquantes dans le sandbox.
+
 ## Matrice des 35 modules
 
 Les statuts `VALIDÉ` sont limités au comportement explicitement testé ; ils ne signifient pas que tout le module est complet.
 
 | Fonctionnalité | Code présent | Test exécuté | Offline | Résultat |
 |---|---|---|---|---|
-| 1. Noyau IA | Oui : `gaybai/agent.py`, `gayb/core.py` | 112 tests Django + 25 desktop | Conditionnel : Ollama local requis | PARTIEL |
+| 1. Noyau IA | Oui : `gaybai/agent.py`, `gayb/core.py` | 87 tests Django/SmartSchool + 38 desktop | Conditionnel : Ollama local requis | PARTIEL |
 | 2. Model Router | Oui : `gayb/model_router.py` | `tests/test_model_router.py` | Oui | VALIDÉ pour la logique de routage |
-| 3. Ollama | Oui : `gayb/ollama.py`, `gaybai/llm.py` | Tests unitaires + loopback simulé | Oui, serveur local requis | PARTIEL : aucun serveur Ollama réel |
-| 4. Modèles GGUF | Routeur seulement | Aucun : aucun GGUF ni Ollama | Non vérifiable | NON FONCTIONNEL dans cet environnement |
+| 3. Ollama | Oui : `gayb/ollama.py`, `gaybai/llm.py` | Tests unitaires, API de gestion simulée + loopback | Oui, serveur local requis | PARTIEL : aucun serveur Ollama réel |
+| 4. Modèles GGUF | Scan lecture seule + routeur | `test_gguf_scan_is_read_only` sur fixture | Non vérifiable sur les fichiers utilisateur | PARTIEL : détection testée, aucun GGUF réel disponible |
 | 5. Mémoire locale | Oui : SQLite et `gaybai/memory.py` | Tests SQLite et mémoire Django | Oui | PARTIEL : pas de mémoire sémantique Nomic |
 | 6. Conversation | Oui | Tests avec LLM simulé + loopback simulé | Conditionnel | PARTIEL : aucun modèle réel testé |
 | 7. Whisper | Non | Non | Non | NON IMPLÉMENTÉ |
@@ -69,7 +82,7 @@ Les statuts `VALIDÉ` sont limités au comportement explicitement testé ; ils n
 | 30. TikTok | Non | Non | Non | NON IMPLÉMENTÉ |
 | 31. Agents spécialisés | Agent unique et outils Django | Tests des outils et permissions | Oui | PARTIEL : pas de multi-agents |
 | 32. Multi-appareils | Non | Non : aucun appareil ou émulateur | Non | NON IMPLÉMENTÉ |
-| 33. Sécurité Django | Oui : rôles, CSRF, audit, masquage | 112 tests Django | Oui | VALIDÉ pour le périmètre testé |
+| 33. Sécurité Django | Oui : rôles, CSRF, audit, masquage | 87 tests Django/SmartSchool | Oui | VALIDÉ pour le périmètre testé |
 | 34. Sauvegardes automatiques | Non ; procedure manuelle documentée | Non | Oui | NON IMPLÉMENTÉ |
 | 35. Mode hors ligne | Fallback local et client Ollama | Fallback simulé + loopback simulé | Partiel | PARTIEL : coupure physique non testée |
 
@@ -77,7 +90,7 @@ Les statuts `VALIDÉ` sont limités au comportement explicitement testé ; ils n
 
 | Test | Résultat réel |
 |---|---|
-| Démarrer GAYB | PARTIEL : contrôles Django réussis ; interface graphique non lancée à cause de `libGL.so.1`. |
+| Démarrer GAYB | PARTIEL : contrôles Django réussis ; interface graphique non lancée à cause des bibliothèques Qt système manquantes. |
 | Conversation vocale hors ligne | NON IMPLÉMENTÉ : STT/TTS local absent. |
 | Mot de réveil | NON IMPLÉMENTÉ. |
 | Poser une question | PARTIEL : tests avec modèle simulé seulement. |
@@ -100,7 +113,7 @@ Aucune association de téléphone, aucun test d'émulateur et aucune exécution 
 
 ## Dépendances
 
-- Python : `requirements.txt` pour Django/DRF/requests/dotenv ; `requirements-desktop.txt` pour PySide6/requests.
+- Python : `requirements.txt` pour Django/DRF/requests/dotenv ; `requirements-desktop.txt` pour PySide6/requests/psutil.
 - Systèmes à installer sur le PC cible : Python 3.11+, Ollama et les modèles GGUF choisis, puis Blender/FFmpeg/Whisper/Piper selon les modules futurs.
 - Aucun modèle n'est téléchargé automatiquement par le code.
 

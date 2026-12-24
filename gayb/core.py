@@ -40,11 +40,25 @@ class GaybCore:
         store: GaybStore,
         router: ModelRouter | None = None,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+        model_manager=None,
     ):
         self.client = client
         self.store = store
         self.router = router or ModelRouter()
         self.system_prompt = system_prompt
+        self.model_manager = model_manager
+
+    def _select_model(self, task: str, available_models: list[str]) -> str:
+        if self.model_manager is not None:
+            preferences = self.model_manager.preferences()
+            assigned = preferences["roles"].get(task, "")
+            if assigned in available_models and self.router.supports_task(task, assigned):
+                return assigned
+            if task == "conversation":
+                main_model = preferences["main_model"]
+                if main_model in available_models and self.router.supports_task("conversation", main_model):
+                    return main_model
+        return self.router.select(task, available_models)
 
     def chat(self, message: str, task: str | None = None, cancel_event=None) -> dict[str, str]:
         if not isinstance(message, str) or not message.strip():
@@ -56,7 +70,7 @@ class GaybCore:
         self.store.add_action("chat", "running", detail=f"task={selected_task}")
         try:
             available_models = self.client.list_models()
-            model = self.router.select(selected_task, available_models)
+            model = self._select_model(selected_task, available_models)
             if cancel_event is not None and cancel_event.is_set():
                 raise TaskStoppedError("La tâche a été arrêtée avant l’appel au modèle.")
             messages = [
