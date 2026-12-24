@@ -130,13 +130,14 @@ def _verification_failed(verification):
     return any(m in str(verification) for m in _VERIFY_FAIL_MARKERS)
 
 
-def _verify_action(user, tool, args, result):
+def _verify_action(user, tool, args, result=None):
     """Verifikasyon REYÈL nan bazdone a apre yon aksyon ki konfime.
 
     Retounen yon chenn ki di sa ki verifye, oswa yon alèt si nou pa jwenn l.
     GAYB pa janm di "siksè" san sa a lè zouti a chanje done.
     """
-    r = result.get("result") or {}
+    args = args or {}
+    r = (result or {}).get("result") or {}
     try:
         if tool == "create_student":
             exists = Student.objects.filter(matricule=r.get("matricule", "")).exists()
@@ -151,17 +152,29 @@ def _verify_action(user, tool, args, result):
             exists = Teacher.objects.filter(user__username=str(r.get("username", ""))).exists()
             return "✔ Verifye nan bazdone a: kont pwofesè " + str(r.get("username")) + (" egziste." if exists else " PA JWENN!")
         if tool == "assign_teacher_to_class":
-            t = Teacher.objects.filter(id=args.get("teacher_id")).first()
-            c = (Classroom.objects.select_related("main_teacher")
-                 .filter(id=args.get("classroom_id")).first())
-            if not t:
-                return ("⚠ PA VERIFYE: pwofesè #" + str(args.get("teacher_id"))
-                        + " pa egziste!")
-            if not c:
-                return ("⚠ PA VERIFYE: klas #" + str(args.get("classroom_id"))
-                        + " pa egziste!")
+            legacy_args = "teacher_id" not in args and "classroom_id" not in args
+            if legacy_args:
+                t = Teacher.objects.filter(
+                    user__username=str(args.get("professeur", ""))
+                ).first()
+                c = (Classroom.objects.select_related("main_teacher__user")
+                     .filter(name=str(args.get("classe", ""))).first())
+                if not t:
+                    return "⚠ PA JWENN: pwofesè " + str(args.get("professeur")) + " pa egziste!"
+                if not c:
+                    return "⚠ PA JWENN: klas " + str(args.get("classe")) + " pa egziste!"
+            else:
+                t = Teacher.objects.filter(id=args.get("teacher_id")).first()
+                c = (Classroom.objects.select_related("main_teacher__user")
+                     .filter(id=args.get("classroom_id")).first())
+                if not t:
+                    return ("⚠ PA VERIFYE: pwofesè #" + str(args.get("teacher_id"))
+                            + " pa egziste!")
+                if not c:
+                    return ("⚠ PA VERIFYE: klas #" + str(args.get("classroom_id"))
+                            + " pa egziste!")
             if c.main_teacher_id != t.id:
-                got = str(getattr(c.main_teacher, "username", "") or "asen")
+                got = c.main_teacher.user.username if c.main_teacher else "asen"
                 return ("⚠ PA VERIFYE: klas " + c.name + " (#" + str(c.id)
                         + ") gen pwofesè '" + got + "', pa pwofesè #"
                         + str(t.id) + " ou te mande a!")
@@ -300,15 +313,20 @@ def _run_llm_with_tools(user, messages):
     tool_menu = "\n".join(f"- {t['name']}: {t['description']} (params: {json.dumps(t['parameters'])})"
                           for t in tools.TOOLS)
     for _ in range(5):
+        system_content = next(
+            (message["content"] for message in messages if message.get("role") == "system"),
+            SYSTEM_PROMPT,
+        )
         prompt = (
-            SYSTEM_PROMPT
+            system_content
             + "\nZOUTI DISPO:\n" + tool_menu
             + "\nSi ou bezwen done oswa fè yon aksyon, reponn SÈLMAN ak JSON:\n"
               '{"tool": "<non zouti>", "arguments": {...}}\n'
               "Si ou gen tout enfòmasyon pou reponn itilizatè a, reponn SÈLMAN ak JSON:\n"
               '{"reply": "<tèks repons ou>"}\n'
         )
-        raw = llm.chat([{"role": "system", "content": prompt}] + messages)
+        history = [message for message in messages if message.get("role") != "system"]
+        raw = llm.chat([{"role": "system", "content": prompt}] + history)
         payload = _extract_json(raw)
         if payload is None:
             return raw, tool_results

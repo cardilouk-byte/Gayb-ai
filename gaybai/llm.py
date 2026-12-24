@@ -1,14 +1,4 @@
-"""Koneksyon ak modèl IA.
-
-De mod:
-- mistral : API Mistral (https://api.mistral.ai/v1/chat/completions) - bezwen kle.
-- ollama  : modèl lokal (http://localhost:11434/api/chat) - pa bezwen entènèt.
-
-Si founisè prensipal la pa reponn, n eseye lòt la. Si toude pa mache,
-fonksyon lokal yo (rechèch, statistik) kontinye mache.
-"""
-
-import json
+"""Koneksyon ak modèl IA local ak founisè cloud opsyonèl."""
 
 import requests
 from django.conf import settings
@@ -35,23 +25,36 @@ def _ollama(messages):
     return resp.json()["message"]["content"]
 
 
+def _provider_chain():
+    functions = {"mistral": _mistral, "ollama": _ollama}
+    primary = settings.AI_PROVIDER if settings.AI_PROVIDER in functions else "ollama"
+    if primary == "mistral" and not settings.MISTRAL_API_KEY:
+        primary = "ollama"
+    chain = [primary]
+    if settings.MISTRAL_API_KEY:
+        for name in ("mistral", "ollama"):
+            if name not in chain:
+                chain.append(name)
+    return [(name, functions[name]) for name in chain]
+
+
 def chat(messages):
     """Voye konvèsasyon an bay founisè IA a. Retounen tèks repons lan."""
-    provider = settings.AI_PROVIDER
     last_error = None
-    for name, fn in ([(provider, _mistral if provider == "mistral" else _ollama)]
-                     + [p for p in (("mistral", _mistral), ("ollama", _ollama)) if p[0] != provider]):
+    for name, fn in _provider_chain():
         try:
             return fn(messages)
-        except Exception as exc:  # rezo, kle pa bon, Ollama pa demare...
+        except Exception as exc:
             last_error = f"{name}: {exc}"
     raise ConnectionError(
         f"Pa gen founisè IA disponib ({last_error}). "
-        "Fonksyon lokal yo kontinye mache. Verifye MISTRAL_API_KEY nan .env oswa si Ollama ap kouri."
+        "Fonksyon lokal yo kontinye mache. Verifye Ollama oswa kle Mistral opsyonèl la."
     )
 
 
 def is_online():
+    if not settings.MISTRAL_API_KEY:
+        return False
     try:
         requests.get("https://api.mistral.ai", timeout=3)
         return True

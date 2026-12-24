@@ -48,8 +48,9 @@ class SchoolServicesTest(BaseTest):
         self.assertEqual(s["boys"], 0)
 
     def test_average(self):
+        other_subject = Subject.objects.create(name="Sciences", code="SCI", coefficient=1)
         self.student.grades.create(subject=self.math, period="T1", score=80)
-        self.student.grades.create(subject=self.math, period="T1", score=90)
+        self.student.grades.create(subject=other_subject, period="T1", score=90)
         result = student_average(self.student, "T1")
         self.assertEqual(result["average"], 85.0)
 
@@ -270,7 +271,7 @@ class AgentTest(BaseTest):
         data = r.json()
         self.assertEqual(data["mode"], "online")
         self.assertIn("1 elèv", data["reply"])
-        self.assertEqual(data["tool_results"][0]["result"]["students"], 1)
+        self.assertEqual(data["tool_results"][0]["result"]["result"]["students"], 1)
 
     def test_local_fallback_without_llm(self):
         with mock.patch("gaybai.agent.llm.chat", side_effect=ConnectionError("no network")):
@@ -794,3 +795,28 @@ class MemoryPrivacyV8Test(BaseTest):
                             "ok")
         texts = " ".join(m.content for m in GaybMemory.objects.all())
         self.assertNotIn("sk_topsecret", texts)
+
+
+class ProviderTest(BaseTest):
+    def test_ollama_is_used_without_cloud_key(self):
+        from gaybai import llm
+        with self.settings(AI_PROVIDER="ollama", MISTRAL_API_KEY=""):
+            with mock.patch.object(llm, "_ollama", return_value="local") as local, mock.patch.object(llm, "_mistral") as cloud:
+                self.assertEqual(llm.chat([]), "local")
+                local.assert_called_once()
+                cloud.assert_not_called()
+
+    def test_mistral_without_key_falls_back_to_ollama(self):
+        from gaybai import llm
+        with self.settings(AI_PROVIDER="mistral", MISTRAL_API_KEY=""):
+            with mock.patch.object(llm, "_ollama", return_value="local") as local, mock.patch.object(llm, "_mistral") as cloud:
+                self.assertEqual(llm.chat([]), "local")
+                local.assert_called_once()
+                cloud.assert_not_called()
+
+    def test_online_check_does_not_call_cloud_without_key(self):
+        from gaybai import llm
+        with self.settings(MISTRAL_API_KEY=""):
+            with mock.patch.object(llm.requests, "get") as get:
+                self.assertFalse(llm.is_online())
+                get.assert_not_called()

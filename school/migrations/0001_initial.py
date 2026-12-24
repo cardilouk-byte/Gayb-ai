@@ -39,7 +39,7 @@ class Migration(migrations.Migration):
                 "abstract": False,
                 "swappable": "AUTH_USER_MODEL",
             },
-            bases=(models.Model, AbstractUser),
+            bases=(AbstractUser,),
         ),
         migrations.CreateModel(
             name="AcademicYear",
@@ -102,7 +102,7 @@ class Migration(migrations.Migration):
                 ("user", models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name="teacher_profile", to=settings.AUTH_USER_MODEL)),
             ],
         ),
-        migrations.AlterField(
+        migrations.AddField(
             model_name="classroom",
             name="main_teacher",
             field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="classes", to="school.teacher"),
