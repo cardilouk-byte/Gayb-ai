@@ -9,12 +9,13 @@ validasyon dat/vale pi sere, ak nouvo sèvis (lis, biletèn, elèv
 nan difikilte) pou zouti GAYB AI yo.
 """
 
+import secrets
 from datetime import date as date_cls
 
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum
 
 from .models import AcademicYear, Attendance, Classroom, Grade, SchoolFee, Student, Subject, Teacher, User
 
@@ -171,7 +172,7 @@ def create_teacher(actor, username, first_name, last_name, specialty=""):
             first_name=first_name,
             last_name=last_name,
             role="professeur",
-            password=User.objects.make_random_password(),
+            password=secrets.token_urlsafe(32),
         )
         t = Teacher.objects.create(user=user, specialty=specialty)
     return {"user_id": user.id, "teacher_id": t.id, "username": username}
@@ -249,7 +250,10 @@ def student_average(student, period=None):
     if period:
         qs = qs.filter(period=period)
     agg = qs.aggregate(avg=Avg("score"))
-    return {"average": agg["avg"], "grade_count": qs.count()}
+    average = agg["avg"]
+    if average is not None:
+        average = Decimal(str(average)).quantize(Decimal("0.01"))
+    return {"average": average, "grade_count": qs.count()}
 
 
 def save_grade(actor, student_id, subject_id, period, score):
@@ -379,14 +383,16 @@ def record_payment(actor, fee_id, amount):
 
 def finance_summary():
     totals = SchoolFee.objects.aggregate(d=Sum("amount_due"), p=Sum("amount_paid"))
-    unpaid = SchoolFee.objects.filter(balance__gt=0).count()
+    unpaid = SchoolFee.objects.annotate(outstanding=F("amount_due") - F("amount_paid")).filter(outstanding__gt=0).count()
+    total_due = Decimal(str(totals["d"] or 0)).quantize(Decimal("0.01"))
+    total_paid = Decimal(str(totals["p"] or 0)).quantize(Decimal("0.01"))
     return {
-        "total_due": totals["d"],
-        "total_paid": totals["p"],
-        "outstanding": (totals["d"] or 0) - (totals["p"] or 0),
+        "total_due": total_due,
+        "total_paid": total_paid,
+        "outstanding": (total_due - total_paid).quantize(Decimal("0.01")),
         "unpaid_records": unpaid,
     }
 
 
 def students_with_debt():
-    return SchoolFee.objects.filter(balance__gt=0).select_related("student")
+    return SchoolFee.objects.annotate(outstanding=F("amount_due") - F("amount_paid")).filter(outstanding__gt=0).select_related("student")

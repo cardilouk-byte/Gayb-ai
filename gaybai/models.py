@@ -7,7 +7,7 @@ class Conversation(models.Model):
     """Istorik konvèsasyon GAYB AI pou chak itilizatè."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="conversations")
-    role = models.CharField(max_length=8, choices=[("user", "Admin"), ("assistant", "GAYB")])
+    role = models.CharField(max_length=9, choices=[("user", "Admin"), ("assistant", "GAYB")])
     content = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
 

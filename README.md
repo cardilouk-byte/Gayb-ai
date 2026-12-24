@@ -3,6 +3,8 @@
 Aplikasyon jesyon lekòl pou Ayiti ak yon asistan IA reyèl (GAYB AI)
 ki gen aksè kontwole sou done lekòl la.
 
+>Audit technique, matrice des modules et limites réelles : [AUDIT.md](AUDIT.md).
+
 ## Sekirite (pwen ki enpòtan)
 
 - **Koneksyon**: tout wòl (Sekretè, Direktè, Pwofesè, Paran...) konekte sou
@@ -44,24 +46,21 @@ Louvri http://127.0.0.1:8000/kont/konekte/ pou konekte. Apre w ap wè
 Dashboard entèlijan + Chat GAYB AI, epi lyen "Jesyon lekòl la"
 (nòt, absans, peman).
 
-## Konfigirasyon API
+## Konfigirasyon IA
 
-1. Kreye yon kont sou https://console.mistral.ai
-2. Kreye yon kle API nan "API Keys"
-3. Mete l nan `.env`: `MISTRAL_API_KEY=sk-...`
-4. Verifye: `AI_PROVIDER=mistral`
-
-### Mod lokal (Ollama) - san entènèt
+### Mod lokal (Ollama) - defo, san entènèt
 
 ```bat
 winget install Ollama.Ollama
-ollama pull mistral
+ollama serve
+ollama list
 ```
 
-Nan `.env`: `AI_PROVIDER=ollama`
+Nan `.env`, chozi `AI_PROVIDER=ollama` epi mete `OLLAMA_MODEL` ak non egzat
+d'un modèl ki aparet nan `ollama list`. Pa telechaje okenn modèl otomatikman.
 
-Kite `AI_PROVIDER=mistral`: si entènèt oswa kle pa mache, GAYB AI otomatikman
-eseye Ollama, epi si li pa la tou, li pase an **mòd lokal**: statistik,
+Mistral se opsyonèl: li ne sèvi que si `MISTRAL_API_KEY` est defini nan `.env`.
+Si Ollama oswa Mistral pa reponn, GAYB AI pase an **mòd lokal**: statistik,
 rechèch elèv ak lòt fonksyon bazdone kontinye mache (san konvèsasyon avanse).
 
 ## Ki jan GAYB AI mache (achitekti)
@@ -70,7 +69,7 @@ rechèch elèv ak lòt fonksyon bazdone kontinye mache (san konvèsasyon avanse)
 Admin ekri/pale  →  index.html (rekonesans vokal + vwa ElevenLabs, fallback Web Speech)
                  →  POST /gayb/chat/
                  →  gaybai/agent.py (sèvo + bouk planifikasyon + konfimasyon)
-                 →  gaybai/llm.py   (Mistral API → Ollama → mòd lokal)
+                 →  gaybai/llm.py   (Ollama local → Mistral opsyonèl → mòd lokal)
                  →  gaybai/tools.py (24 zouti kontwole + pèmisyon)
                  →  school/services.py (validasyon + done reyèl)
                  →  AuditLog (tout aksyon anrejistre)
@@ -238,8 +237,8 @@ DB_PORT=5432
 
 ### Fournisseurs IA
 
-- **Mistral** : clé dans `.env` (MISTRAL_API_KEY), timeout 60 s ; en cas d'échec, bascule automatique.
-- **Ollama** (local, sans Internet) : `AI_PROVIDER=ollama` ; si aucun fournisseur ne répond, le mode local garde les fonctions de base de données et l'interface indique clairement le mode.
+- **Ollama** (local, sans Internet) : fournisseur par défaut avec `AI_PROVIDER=ollama` ; adapter `OLLAMA_MODEL` à un modèle réellement présent.
+- **Mistral** : facultatif, utilisé seulement si `MISTRAL_API_KEY` est configuré ; en cas d'échec, le système peut basculer vers Ollama puis vers le mode local de base de données.
 
 ### Voix
 

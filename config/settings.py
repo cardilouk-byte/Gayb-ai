@@ -88,7 +88,7 @@ USE_TZ = True
 STATIC_URL = "static/"
 
 # ---- Konfigirasyon GAYB AI ----
-AI_PROVIDER = os.getenv("AI_PROVIDER", "mistral")
+AI_PROVIDER = os.getenv("AI_PROVIDER", "ollama")
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "")
 MISTRAL_MODEL = os.getenv("MISTRAL_MODEL", "mistral-large-latest")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
