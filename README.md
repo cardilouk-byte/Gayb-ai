@@ -256,3 +256,61 @@ python manage.py test
 ```
 
 Les tests vérifient notamment : statuts d'actions (pas de fausse confirmation), affectation exacte des professeurs, permissions du tableau de bord par rôle, confidentialité de la mémoire (données cachées dans des phrases), et les parcours existants (connexions, notes, absences, finances, audit).
+
+---
+
+## GAYB AI Desktop — phase 1 : noyau local
+
+Le package `gayb/` ajoute une application desktop autonome sans modifier les fonctionnalités SmartSchool existantes.
+
+### Implémenté
+
+- Noyau de conversation avec historique SQLite et journal horodaté des actions.
+- Client Ollama réel (`/api/tags` et `/api/chat` en flux), sans téléchargement automatique de modèles.
+- Routeur de modèles : conversation, raisonnement, vision, transcription et embeddings.
+- Whisper et Nomic sont exclus des tâches de conversation ; un modèle inconnu n'est pas attribué automatiquement.
+- Interface PySide6 sombre avec conversation texte, choix de la tâche, bouton STOP et journal.
+- Mémoire clé/valeur locale qui refuse les clés et valeurs ressemblant à des secrets.
+- Configuration JSON et installateur/lancement Windows.
+
+### Limites de cette phase
+
+- Le wake word, l'avatar 3D, la reconnaissance vocale locale et la synthèse vocale locale ne sont pas implémentés.
+- Le contrôle de Windows, le navigateur, Blender, les messages et les réseaux sociaux ne sont pas implémentés.
+- STOP est coopératif : il est vérifié avant l'appel et entre les fragments de la réponse Ollama ; une requête réseau bloquée doit se terminer ou expirer.
+- La gestion dynamique de la RAM/GPU, le déchargement des modèles et l'exécution directe des GGUF avec llama.cpp ne sont pas encore implémentés.
+- Une conversation réelle exige Ollama démarré et au moins un modèle conversationnel présent dans `ollama list`.
+
+### Installation sous Windows
+
+```bat
+py -m venv .venv-desktop
+.venv-desktop\Scripts\activate
+python -m pip install -r requirements-desktop.txt
+copy config\gayb_desktop.example.json config\gayb_desktop.json
+ollama serve
+ollama list
+python -m gayb --config config\gayb_desktop.json
+```
+
+Ou double-cliquer sur `INSTALLER_GAYB_DESKTOP_WINDOWS.bat`.
+
+Adapter `config/gayb_desktop.json` aux noms exacts affichés par `ollama list`. Les rôles automatiques reconnaissent notamment Qwen, GPT-OSS, DeepSeek, Qwen3VL, Whisper et Nomic. Le fichier `ggml-model-q5_k.gguf` doit être identifié avant d'être attribué à un rôle.
+
+Sans fichier de configuration, la base est créée dans `%USERPROFILE%\.gayb\gayb.sqlite3`. Avec le fichier exemple, le chemin `.gayb/gayb.sqlite3` est relatif au dossier de lancement.
+
+### Tests du noyau desktop
+
+```bat
+python -m unittest discover -s tests -v
+python -m compileall -q gayb tests
+```
+
+Les tests utilisent un client Ollama simulé ; ils ne remplacent pas un test avec un modèle réel sur le PC Windows.
+
+Les tests de l'application Django existante restent disponibles avec :
+
+```bat
+python -m pip install -r requirements.txt
+python manage.py test
+```
